@@ -41,6 +41,16 @@ Lo que más rinde por esfuerzo: la búsqueda, el gestor de `.ucs`, el revisor de
 
 Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
+### Estado (2026-11-29)
+
+**Etapa 1 terminada.** Probada con 3rd Generation (92.804 rutas): `.ucs`, SGA (lectura perezosa), chunky, RGD con hash y diccionario, `.module`, resolver, indexador, transacciones con deshacer y búsqueda (5). Interfaz con tres pestañas: Resumen (cadena de módulos, orígenes y problemas), Archivos (versiones de cada archivo y árbol de campos de los RGD) y Buscar. Comandos de consola `config`, `indexar`, `buscar` y `versiones`. Hay 209 tests; los marcados `real` usan la instalación local.
+
+Pendiente para etapas siguientes:
+- Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
+- Escritura de SGA (etapa 5), caché del índice y la carpeta `Engine`.
+- Una revisión de "archivos dañados" (hay 7 en 3rd Generation, ver `docs/REFERENCIA.md`).
+- El ejecutable con PyInstaller: `gui/app.py` ya llama a `multiprocessing.freeze_support()`.
+
 ## Uso de agentes
 
 - **Opus:** arquitectura, interfaces entre módulos, especificaciones y tests que cada módulo debe pasar. También los formatos difíciles (RGD, chunky), herencia, clonado, revisión e integración.

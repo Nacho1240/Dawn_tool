@@ -17,6 +17,16 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
+Uso:
+
+```powershell
+.\.venv\Scripts\dawn-tool-gui.exe                       # interfaz: resumen del mod, archivos y búsqueda
+.\.venv\Scripts\dawn-tool.exe indexar                   # orígenes del mod y problemas encontrados
+.\.venv\Scripts\dawn-tool.exe buscar "weapon\chaos_bolter" --carpeta attrib/ebps
+.\.venv\Scripts\dawn-tool.exe buscar 0.45 --numero --carpeta attrib/weapon
+.\.venv\Scripts\dawn-tool.exe versiones attrib/weapon/chaos_bolter.rgd
+```
+
 La configuración se guarda en `%APPDATA%\DawnTool\config.toml`, y la caché y los respaldos en `%LOCALAPPDATA%\DawnTool`, fuera del repositorio. Las variables de entorno `DAWN_GAME_DIR` y `DAWN_MOD` tienen prioridad sobre el archivo.
 
 Los tests marcados `real` leen archivos del juego instalado y solo corren si `DAWN_GAME_DIR` está definida. El resto usa archivos sintéticos (`tests/synth.py`).

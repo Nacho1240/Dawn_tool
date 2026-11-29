@@ -48,7 +48,9 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 **Etapa 2 (2026-11-29), parte principal hecha:**
 - Editor de daño (1), en la pestaña «Daño»: elegir la unidad (ebps), ver todas sus armas (todos los hardpoints y las ranuras de mejora) con su daño mínimo, máximo y de moral, y cuántas unidades comparten cada una. El cambio en % tiene vista previa de antes y después, aviso si el arma es compartida y la opción de duplicarla para cambiar solo esa unidad. Se aplica con respaldo y se puede deshacer. Todo se escribe en la primera carpeta de datos del mod elegido; el juego base y los mods requeridos no se tocan.
 - Visor de herencia (4), con el botón «De dónde sale cada valor» de «Archivos»: compara campo por campo todas las versiones de un RGD y dice qué módulo define el valor que usa el juego. Los RGD de Dark Crusade guardan los valores ya resueltos: la cadena `Inherit(...)` solo se ve en los `.lua`, que casi ningún mod trae.
-- Falta: elegir por squad (sbps → ebps), mostrar los `$REF` de cada tabla y la herencia Lua cuando haya `.lua`.
+- Selección por squad: la pestaña «Daño» lista los sbps con su nombre del `.ucs` (600 de 607 en 3rd Generation; si el mod no trae el idioma activo, usa su `Locale\English`) y deja elegir el miembro: tropa (`squad_loadout_ext/trooper_base/type`) o líderes (`squad_leader_ext/leader_N/leader/type`). Los edificios de `squad_requirement_ext` no cuentan como miembros.
+- `$REF`: el árbol de «Archivos» muestra la plantilla de cada tabla, y «De dónde sale cada valor» agrega la columna «Plantilla ($REF)».
+- Falta: la herencia Lua (`Inherit(...)`) cuando el mod traiga los `.lua`.
 
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).

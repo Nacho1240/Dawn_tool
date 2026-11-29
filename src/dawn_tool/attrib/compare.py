@@ -13,10 +13,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dawn_tool.formats.rgd import body_of, scan
+from dawn_tool.formats.rgd_hash import name_hash
 from dawn_tool.index.indexer import Index
 from dawn_tool.vfs.source import Entry
 
 MISSING = object()
+
+
+_REF = name_hash("$REF")
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,7 @@ class FieldOrigin:
     field: tuple[int, ...]
     values: tuple[object, ...]     # un valor por versión (MISSING si no lo tiene)
     winner_from: int               # índice de la versión de la que sale el valor que gana
+    template: str | None = None    # $REF de la tabla que contiene el campo (su plantilla)
 
     @property
     def changed(self) -> bool:
@@ -48,7 +53,9 @@ def compare_versions(index: Index, path: str, *, only_changed: bool = True) -> t
             if repr(vals[i]) != win:
                 break
             origen = i
-        fo = FieldOrigin(k, vals, origen)
+        ref_key = k[:-1] + (_REF,)
+        plantilla = next((f[ref_key] for f in flat if isinstance(f.get(ref_key), str)), None)
+        fo = FieldOrigin(k, vals, origen, plantilla)
         if not only_changed or fo.changed:
             out.append(fo)
     return versions, out

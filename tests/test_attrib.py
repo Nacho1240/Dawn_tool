@@ -39,6 +39,16 @@ def arma(mn: float, mx: float, moral: float = 4.0, ap: float = 50.0) -> bytes:
     return f.to_bytes()
 
 
+def squad(tropa: str, *lideres: str, nombre: str = "$500") -> bytes:
+    f = RgdFile()
+    f.root["squad_loadout_ext"] = _t(trooper_base=_t(type=tropa))
+    if lideres:
+        f.root["squad_leader_ext"] = _t(**{f"leader_{i}": _t(leader=_t(type=l)) for i, l in enumerate(lideres, 1)})
+    f.root["squad_ui_ext"] = _t(ui_info=_t(screen_name_id=nombre))
+    f.root["squad_requirement_ext"] = _t(requirements=_t(required_1=_t(structure_name="ebps\\edificio.lua")))
+    return f.to_bytes()
+
+
 MOD = (
     [("UIName", "Mod"), ("Playable", "1"), ("ModFolder", "MiMod"), ("DataFolder.1", "Data"),
      ("RequiredMod.1", "DXP2")],
@@ -48,6 +58,8 @@ MOD = (
         "Data/attrib/ebps/roto.rgd": unidad(["weapon\\no_existe.lua", ""]),
         "Data/attrib/weapon/bolter.rgd": arma(18.5, 23.0),
         "Data/attrib/weapon/espada.rgd": arma(40.0, 60.0),
+        "Data/attrib/sbps/escuadra_marines.rgd": squad("ebps\\marine.lua", "ebps\\sargento.lua", "ebps\\falta.lua"),
+        "Locale/Spanish/mimod.ucs": synth.make_ucs([(500, "Escuadra de marines")]),
     },
 )
 
@@ -136,6 +148,37 @@ def test_arma_compartida_duplicada(idx, tmp_path):
     assert armas[0] == "attrib/weapon/bolter_marine.rgd" and "attrib/weapon/plasma.rgd" in armas
     assert [s.path for s in unit_weapons(i2, "attrib/ebps/sargento.rgd")] == ["attrib/weapon/bolter.rgd"]
     i2.close()
+
+
+def test_squads_y_nombres(idx):
+    from dawn_tool.attrib.squads import list_squads, load_texts, read_squad
+    texts = load_texts(idx.resolved)
+    assert texts[500] == "Escuadra de marines" and texts[1] == "Marine"  # del mod y de W40k
+    sq = read_squad(idx, "attrib/sbps/escuadra_marines.rgd", texts)
+    assert sq.name == "Escuadra de marines" and sq.name_id == "$500"
+    assert [(m.role, m.path, m.exists) for m in sq.members] == [
+        ("tropa", "attrib/ebps/marine.rgd", True),
+        ("líder 1", "attrib/ebps/sargento.rgd", True),
+        ("líder 2", "attrib/ebps/falta.rgd", False),
+    ]  # el edificio requerido no es miembro
+    assert sq.label == "Escuadra de marines — attrib/sbps/escuadra_marines.rgd"
+    assert [s.path for s in list_squads(idx)] == ["attrib/sbps/escuadra_marines.rgd"]
+
+
+def test_plantilla_ref_en_comparacion(tmp_path):
+    def w(v):
+        f = RgdFile()
+        f.root["area_effect"] = _t(**{"$REF": "tables\\area_effect_table.lua", "radius": v})
+        return f.to_bytes()
+    mod = ([("ModFolder", "MiMod"), ("Playable", "1"), ("DataFolder.1", "Data"), ("RequiredMod.1", "DXP2")],
+           {"Data/attrib/weapon/w.rgd": w(5.0)})
+    g = synth.make_game(tmp_path / "j", extra_modules={"MiMod": mod})
+    (g / "DXP2" / "DXP2Data.sga").write_bytes(synth.make_sga({"attrib/weapon/w.rgd": w(2.0)}))
+    i = Index.build(resolve(g, "MiMod"))
+    _v, campos = compare_versions(i, "attrib/weapon/w.rgd")
+    [c] = campos
+    assert c.values == (5.0, 2.0) and c.template == "tables\\area_effect_table.lua"
+    i.close()
 
 
 def test_arma_inexistente(idx):

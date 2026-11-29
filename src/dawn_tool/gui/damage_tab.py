@@ -7,13 +7,15 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QSortFilterProxyModel, QStringListModel, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
     QMessageBox, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from dawn_tool.attrib.compare import MISSING, compare_versions
 from dawn_tool.attrib.damage import DamagePlan, plan_damage, unit_weapons, weapon_damage, weapon_users
+from dawn_tool.attrib.squads import Squad, list_squads, load_texts
 from dawn_tool.safety.transaction import TransactionError, list_transactions
+from dawn_tool.vfs import paths as vpaths
 
 if TYPE_CHECKING:
     from dawn_tool.gui.main_window import MainWindow
@@ -30,6 +32,7 @@ class DamageTab(QWidget):
         super().__init__()
         self.win = win
         self.users: dict[str, list[str]] | None = None
+        self.squads: dict[str, Squad] = {}
         self.unit: str | None = None
         self.slots = []
         self.dp: DamagePlan | None = None
@@ -37,8 +40,12 @@ class DamageTab(QWidget):
         split = QSplitter()
         izq = QWidget()
         iv = QVBoxLayout(izq)
+        self.cmb_modo = QComboBox()
+        self.cmb_modo.addItems(["Squads (sbps)", "Entidades (ebps)"])
+        self.cmb_modo.currentIndexChanged.connect(lambda _i: self._llenar_lista())
+        iv.addWidget(self.cmb_modo)
         self.txt = QLineEdit()
-        self.txt.setPlaceholderText("Filtrar unidades (ebps): chaos_marine")
+        self.txt.setPlaceholderText("Filtrar por nombre o ruta: havoc, chaos_marine")
         iv.addWidget(self.txt)
         self.model = QStringListModel()
         self.proxy = QSortFilterProxyModel()
@@ -48,12 +55,22 @@ class DamageTab(QWidget):
         self.lst = QListView()
         self.lst.setModel(self.proxy)
         self.lst.setUniformItemSizes(True)
-        self.lst.selectionModel().currentChanged.connect(lambda c, _p: self._unidad(c.data()))
+        self.lst.selectionModel().currentChanged.connect(lambda c, _p: self._elegir(c.data()))
         iv.addWidget(self.lst)
         split.addWidget(izq)
 
         der = QWidget()
         dv = QVBoxLayout(der)
+        fila = QHBoxLayout()
+        self.lbl_squad = QLabel()
+        fila.addWidget(self.lbl_squad, 1)
+        fila.addWidget(QLabel("Miembro:"))
+        self.cmb_miembro = QComboBox()
+        self.cmb_miembro.setMinimumWidth(420)
+        self.cmb_miembro.currentIndexChanged.connect(
+            lambda _i: self._unidad(self.cmb_miembro.currentData()) if self.cmb_miembro.currentData() else None)
+        fila.addWidget(self.cmb_miembro)
+        dv.addLayout(fila)
         self.lbl = QLabel("Elige una unidad. Se muestran todas sus armas: todos los hardpoints y las mejoras.")
         self.lbl.setWordWrap(True)
         dv.addWidget(self.lbl)
@@ -111,15 +128,52 @@ class DamageTab(QWidget):
         """Se llama al abrir un mod."""
         idx = self.win.index
         self.users = None
-        self.model.setStringList(idx.under("attrib/ebps", ".rgd"))
+        self.squads: dict[str, Squad] = {}
         self.tbl.setRowCount(0)
-        self.win._correr(lambda _p: weapon_users(idx), self._usuarios, "Buscando qué unidades usa cada arma…")
+        self._llenar_lista()
 
-    def _usuarios(self, users) -> None:
-        self.users = users
-        self.win.statusBar().showMessage(f"{len(users)} armas usadas por alguna unidad.")
+        def trabajo(_p):
+            texts = load_texts(idx.resolved)
+            return weapon_users(idx), {s.label: s for s in list_squads(idx, texts)}
+
+        self.win._correr(trabajo, self._usuarios, "Leyendo squads y qué unidades usan cada arma…")
+
+    def _usuarios(self, res) -> None:
+        self.users, self.squads = res
+        self.win.statusBar().showMessage(f"{len(self.squads)} squads; {len(self.users)} armas usadas por alguna unidad.")
+        self._llenar_lista()
         if self.unit:
             self._unidad(self.unit)
+
+    def _llenar_lista(self) -> None:
+        if not self.win.index:
+            return
+        if self.cmb_modo.currentIndex() == 0:
+            self.model.setStringList(sorted(getattr(self, "squads", {}) or {}, key=str.lower))
+        else:
+            self.model.setStringList(self.win.index.under("attrib/ebps", ".rgd"))
+
+    def _elegir(self, texto: str | None) -> None:
+        if not texto:
+            return
+        sq = self.squads.get(texto) if self.cmb_modo.currentIndex() == 0 else None
+        self.cmb_miembro.blockSignals(True)
+        self.cmb_miembro.clear()
+        if sq is None:
+            self.lbl_squad.setText("")
+            self.cmb_miembro.addItem(texto, texto)
+            self.cmb_miembro.blockSignals(False)
+            self._unidad(texto)
+            return
+        self.lbl_squad.setText(f"<b>{sq.name or vpaths.name(sq.path)}</b> ({sq.path})")
+        for m in sq.members:
+            self.cmb_miembro.addItem(f"{m.role}: {m.path}" + ("" if m.exists else "  (no existe)"), m.path)
+        self.cmb_miembro.blockSignals(False)
+        if sq.members:
+            self._unidad(sq.members[0].path)
+        else:
+            self.lbl.setText(f"{sq.path} no tiene miembros (trooper_base ni leader).")
+            self.tbl.setRowCount(0)
 
     def _unidad(self, path: str | None) -> None:
         if not path or not self.win.index:
@@ -247,8 +301,8 @@ def show_origins(parent: QWidget, win: "MainWindow", path: str) -> None:
     v = QVBoxLayout(d)
     v.addWidget(QLabel(f"{len(campos)} campos con valores distintos entre las {len(versiones)} versiones. "
                        "«Sale de» es el nivel más bajo que ya tiene el valor que usa el juego."))
-    t = QTableWidget(len(campos), len(versiones) + 2)
-    t.setHorizontalHeaderLabels(["Campo"] + [e.source.label for e in versiones] + ["Sale de"])
+    t = QTableWidget(len(campos), len(versiones) + 3)
+    t.setHorizontalHeaderLabels(["Campo"] + [e.source.label for e in versiones] + ["Sale de", "Plantilla ($REF)"])
     t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
     t.verticalHeader().hide()
     for row, c in enumerate(campos):
@@ -259,5 +313,6 @@ def show_origins(parent: QWidget, win: "MainWindow", path: str) -> None:
                 it.setBackground(QColor("#e8f5e9"))
             t.setItem(row, col, it)
         t.setItem(row, len(versiones) + 1, _ro(versiones[c.winner_from].source.module))
+        t.setItem(row, len(versiones) + 2, _ro(c.template))
     v.addWidget(t)
     d.exec()

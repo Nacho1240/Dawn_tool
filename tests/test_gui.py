@@ -96,6 +96,15 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
     win._abrir()
     _esperar(app, lambda: win.index is not None and win.tab_dano.users is not None)
     tab = win.tab_dano
+    assert tab.cmb_modo.currentIndex() == 0 and tab.model.stringList() == [
+        "Escuadra de marines — attrib/sbps/escuadra_marines.rgd"]
+    tab._elegir(tab.model.stringList()[0])
+    assert tab.cmb_miembro.count() == 3 and tab.unit == "attrib/ebps/marine.rgd"
+    assert "Escuadra de marines" in tab.lbl_squad.text()
+    tab.cmb_miembro.setCurrentIndex(1)
+    assert tab.unit == "attrib/ebps/sargento.rgd" and tab.tbl.rowCount() == 1
+    tab.cmb_modo.setCurrentIndex(1)
+    assert "attrib/ebps/marine.rgd" in tab.model.stringList()
     tab._unidad("attrib/ebps/marine.rgd")
     assert tab.tbl.rowCount() == 3
     assert tab.tbl.item(0, 7).text() == "2 unidades"          # el bólter lo comparte el sargento

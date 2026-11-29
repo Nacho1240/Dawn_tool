@@ -4,6 +4,8 @@ Herramienta de escritorio con interfaz para hacer mods de **Warhammer 40,000: Da
 
 El plan completo (herramientas, complejidad, etapas, uso de agentes) está en `docs/PLAN.md`. Léelo antes de empezar cualquier tarea.
 
+Lo que se sabe de los formatos, los logs, las variantes de instalación y las licencias de las fuentes está en `docs/REFERENCIA.md`. Léelo antes de implementar un formato o una regla del intérprete. Los datos marcados **[verificar]** se comprueban con archivos reales antes de depender de ellos. Cuando confirmes o corrijas algo, actualiza ese documento.
+
 ## Contexto
 
 - El usuario habla español. Responde, nombra la interfaz y escribe los mensajes de la aplicación en español.

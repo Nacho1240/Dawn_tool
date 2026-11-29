@@ -208,7 +208,7 @@ def resolve(game_dir: Path | str, mod_name: str, *, overrides: dict[str, str] | 
         modules.append(m)
         for it in m.issues:
             issues.append(Issue("error" if it.severity == "error" else "aviso",
-                                f"{m.name}.module, línea {it.line}: {it.message}", m.name))
+                                f"{m.name}.module: {it.message}", m.name))
         for req in m.required_mods:
             if req.lower() == "dxp3":
                 continue  # ya avisado por ModuleFile

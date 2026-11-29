@@ -6,4 +6,19 @@ En desarrollo. El plan está en [`docs/PLAN.md`](docs/PLAN.md).
 
 Este repositorio no incluye archivos del juego. Para usar la herramienta necesitas tener Dark Crusade instalado.
 
+## Desarrollo
+
+Requiere Python 3.12 en Windows.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"     # ".[dev,gui]" para la interfaz
+.\.venv\Scripts\dawn-tool.exe config --juego "C:\ruta\a\Dawn of War Dark Crusade" --mod NombreDelModule
+.\.venv\Scripts\python.exe -m pytest
+```
+
+La configuración se guarda en `%APPDATA%\DawnTool\config.toml`, y la caché y los respaldos en `%LOCALAPPDATA%\DawnTool`, fuera del repositorio. Las variables de entorno `DAWN_GAME_DIR` y `DAWN_MOD` tienen prioridad sobre el archivo.
+
+Los tests marcados `real` leen archivos del juego instalado y solo corren si `DAWN_GAME_DIR` está definida. El resto usa archivos sintéticos (`tests/synth.py`).
+
 Licencia: GPL-3.0-or-later.

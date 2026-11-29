@@ -23,7 +23,9 @@ Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of 
 - `DllName = WXPMod` en todos (Dark Crusade clásico; en DE es distinto).
 - `UIName` puede ser un ID de texto `.ucs` con `$` (por ejemplo `$550000`) o un texto normal.
 - Comentario de Relic dentro de `DXP2.module`: el orden importa y lo que se registra primero se busca primero. Es decir, **el índice más bajo tiene prioridad**. Vale para `DataFolder` y `ArchiveFile`. **[confirmado]**
-- Las rutas usan variables: `%LOCALE%`, `%TEXTURE-LEVEL%`, `%SOUND-LEVEL%`, `%MODEL-LEVEL%`. Los valores salen de los nombres de los SGA presentes (`Full`, `Low`, `Med`, `High`, `Medium`) y de la configuración del juego. `W40k.ini` tiene secciones `[lang:<idioma>]`. Resolver cada variable y, si hay duda, mostrar las opciones. **[verificar de dónde se toma cada valor]**
+- Las rutas usan variables: `%LOCALE%`, `%TEXTURE-LEVEL%`, `%SOUND-LEVEL%`, `%MODEL-LEVEL%`. `W40k.ini` tiene secciones `[lang:<idioma>]`. **Comprobado (2026-11-29)** con `Local.ini` y el `warnings.log` real:
+  - **`%LOCALE%` = `Locale\<idioma>`**, no solo el idioma. `DataFolder.1 = %LOCALE%\Data` produce `Failed to open folder 'Locale\spanish\Data'`, y los SGA de voces están en `DXP2\Locale\Spanish\`. El idioma sale de `Regions.ini`: primero `[mods] <mod> = <idioma>` y si no, `[global] lang`.
+  - Los niveles salen de `Local.ini`: `modeldetail` → `%MODEL-LEVEL%`, `sound_quality` → `%SOUND-LEVEL%` y `texturedetail` → `%TEXTURE-LEVEL%`. Con valor `2`, el juego buscó `Data_Whm\High`, `Data_Sound\Full` y `Data_Shared_Textures\Full` **[confirmado]**. Para `0` y `1` se supone `Low` y `Medium` (modelos) o `Low` y `Med` (sonido y texturas) **[verificar]**: los nombres salen de los SGA presentes (`Whm-Low/Medium/High`, `Sound-Low/Med/Full`).
 - `ArchiveFile.1 =` puede venir **vacío**. Hay que ignorarlo sin fallar.
 - `RequiredMod` no respeta mayúsculas: aparece `W40K` y `W40k`.
 - Hay líneas de comentario con `;;`.
@@ -121,6 +123,7 @@ Nombres internos de cada juego, que aparecen en `RequiredMod` y en el log: `W40k
 - Claves documentadas (en la versión DE): `UIName`, `Description`, `DllName`, `Playable`, `ModFolder`, `ModVersion`, `TextureFE`, `TextureIcon`, `RuntimeMode`, y listas numeradas `DataFolder.N`, `ArchiveFile.N` y `RequiredMod.N`. **[confirmado para DE]**
 - En Dark Crusade clásico los valores de `DllName` y `RuntimeMode` son distintos de los de DE. **No exigir valores fijos.** Leer lo que haya y conservar las claves desconocidas. **[verificar]**
 - `RequiredMod.N` define de qué mods hereda recursos. Un mod de Dark Crusade típico requiere `DXP2`, y a través de él `WXP` y `W40k`. **[confirmado]**
+- **Orden que usa hoy el indexador (hipótesis, `resolver.PRIORITY_VERIFIED = False`):** el mod primero y luego sus requeridos, recorridos en profundidad en el orden de `RequiredMod.N` y sin repetir. Con 3rd Generation da `DOW3G_Data_DC → DOW3G_Assets → DXP2 → W40k`. Dentro de cada módulo van primero los `DataFolder` y después los `ArchiveFile`, cada lista por índice. Resultado con 3rd Generation: 92.804 rutas, 7356 pisadas, índice armado en 7,7 s con 54 MB.
 - **El orden de prioridad entre `DataFolder`, `ArchiveFile` y `RequiredMod` no está documentado.** Hay que deducirlo con pruebas: poner el mismo archivo con contenido distinto en dos lugares y ver cuál usa el juego. Hasta tener esa prueba, el indexador debe mostrar todas las versiones de un archivo y no solo "la ganadora". **[verificar]**
 - Opciones de línea de comandos que aparecen en guías de la comunidad: `-modname <nombre>`, `-nomovies`, `-dev`, `-forcehighpoly`. **[confirmado]**
 

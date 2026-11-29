@@ -62,6 +62,9 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.damage_tab import DamageTab
         self.tab_dano = DamageTab(self)
         self.tabs.addTab(self.tab_dano, "Daño")
+        from dawn_tool.gui.textures_tab import TexturesTab
+        self.tab_tex = TexturesTab(self)
+        self.tabs.addTab(self.tab_tex, "Texturas")
         lay.addWidget(self.tabs)
         self.setCentralWidget(central)
 
@@ -159,6 +162,7 @@ class MainWindow(QMainWindow):
         self._llenar_resumen()
         self._llenar_archivos()
         self.tab_dano.cargar()
+        self.tab_tex.cargar()
         if self._seleccionar:
             self.tab_dano._unidad(self._seleccionar)
             self._seleccionar = None
@@ -172,7 +176,7 @@ class MainWindow(QMainWindow):
         self._abrir()
 
     def _habilitar(self, on: bool) -> None:
-        for i in (1, 2, 3):
+        for i in range(1, self.tabs.count()):
             self.tabs.setTabEnabled(i, on)
 
     def _correr(self, fn, ok, mensaje: str) -> None:
@@ -340,6 +344,19 @@ class MainWindow(QMainWindow):
             self.tree_rgd.expandToDepth(0)
             for i in rgd.issues:
                 QTreeWidgetItem(self.tree_rgd, ["Aviso", i, ""])
+        elif path.endswith(".whm"):
+            from dawn_tool.art.textures import explain, model_textures
+            try:
+                refs = model_textures(self.index, path, versiones[0].read())
+            except Exception as ex:
+                QTreeWidgetItem(self.tree_rgd, ["No se pudo leer el modelo", str(ex), ""])
+                return
+            raiz = QTreeWidgetItem(self.tree_rgd, [f"Texturas ({len(refs)})", "", ""])
+            for r in refs:
+                it = QTreeWidgetItem(raiz, [r.name, explain(r), r.status])
+                if r.problem:
+                    it.setForeground(1, QColor("#c62828"))
+            raiz.setExpanded(True)
 
     def _arbol(self, parent, tabla: RgdTable) -> None:
         dic = self.dic

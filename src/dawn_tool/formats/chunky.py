@@ -186,6 +186,39 @@ class ChunkyFile:
         return found
 
 
+@dataclass(frozen=True)
+class ChunkHeader:
+    path: tuple[str, ...]   # ids desde la raíz: ('RSGM', 'SSHR')
+    type: str               # 'FOLD' o 'DATA'
+    version: int
+    name: str
+    offset: int             # inicio de los datos del chunk
+    size: int
+
+
+def iter_headers(data: bytes, source: str | None = None) -> Iterator[ChunkHeader]:
+    """Recorre solo los encabezados de un chunky, sin copiar datos. Para revisar miles
+    de archivos rápido (por ejemplo, qué texturas pide cada modelo)."""
+    if not data.startswith(MAGIC) or len(data) < _FILE_HEAD:
+        raise FormatError("No es un archivo Relic Chunky", source=source, offset=0)
+    stack: list[tuple[int, int, tuple[str, ...]]] = [(_FILE_HEAD, len(data), ())]
+    while stack:
+        pos, end, prefix = stack.pop()
+        while pos + _HEAD.size <= end:
+            typ, cid, ver, size, nlen = _HEAD.unpack_from(data, pos)
+            body = pos + _HEAD.size + nlen
+            if body + size > end or typ not in (b"FOLD", b"DATA"):
+                raise FormatError("Encabezado de chunk no válido", source=source, offset=pos)
+            ident = cid.decode("latin-1")
+            name = data[pos + _HEAD.size:body].split(b"\0", 1)[0].decode("cp1252")
+            yield ChunkHeader(prefix + (ident,), typ.decode(), ver, name, body, size)
+            if typ == b"FOLD":
+                stack.append((body + size, end, prefix))
+                stack.append((body, body + size, prefix + (ident,)))
+                break
+            pos = body + size
+
+
 def _parse_list(mv: memoryview, start: int, end: int, source: str | None,
                 top: bool = False) -> tuple[list[Chunk], int]:
     """Lee chunks entre start y end. Devuelve (chunks, posición donde paró).

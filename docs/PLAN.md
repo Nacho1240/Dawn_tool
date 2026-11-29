@@ -52,6 +52,8 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 - `$REF`: el árbol de «Archivos» muestra la plantilla de cada tabla, y «De dónde sale cada valor» agrega la columna «Plantilla ($REF)».
 - Falta: la herencia Lua (`Inherit(...)`) cuando el mod traiga los `.lua`.
 
+**Etapa 3 (2026-11-29), revisor de texturas (2a) hecho:** la pestaña «Texturas» revisa todos los modelos `.whm` (las texturas externas de `RSGM/SSHR` y las incrustadas de `RSGM/TXTR`). Dice qué falta, si existe con otra extensión y qué archivos parecidos hay, con su causa y qué hacer. En «Archivos», al elegir un `.whm` se ven sus texturas. Falta el visor 3D (2b).
+
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
 - Escritura de SGA (etapa 5), caché del índice y la carpeta `Engine`.

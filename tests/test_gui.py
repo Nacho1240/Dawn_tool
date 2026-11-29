@@ -70,6 +70,11 @@ def test_abrir_mod_archivos_y_buscar(app, tmp_path, monkeypatch):
     _esperar(app, lambda: win.btn_buscar.isEnabled() and win.tbl_res.rowCount() > 0)
     assert win.tbl_res.item(0, 0).text() == "attrib/ebps/marine.rgd"
     assert win.tbl_res.item(0, 2).text() == "combat_ext/weapon"
+
+    # pestaña Texturas: los modelos falsos de make_game no son chunky → se informan como dañados
+    win.tab_tex._revisar()
+    _esperar(app, lambda: win.tab_tex.rep is not None and win.tab_tex.btn.isEnabled())
+    assert win.tab_tex.rep.errors and "no se pudieron leer" in win.tab_tex.lbl.text()
     win.close()
 
 

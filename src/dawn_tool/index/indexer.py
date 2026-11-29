@@ -131,7 +131,14 @@ class Index:
         if same_name:
             return sorted(same_name)[:limit]
         folder = vpaths.parent(norm)
-        cand = [p for p in self._by_path if vpaths.parent(p) == folder] or list(self._by_path)
+        cand = [p for p in self._by_path if vpaths.parent(p) == folder]
+        if not cand:
+            # Solo rutas con la misma extensión: comparar contra las 90.000 rutas tarda segundos por consulta.
+            suf = vpaths.suffix(norm)
+            cache = self.__dict__.setdefault("_by_suffix", {})
+            if suf not in cache:
+                cache[suf] = [p for p in self._by_path if p.endswith(suf)] if suf else list(self._by_path)
+            cand = cache[suf]
         return difflib.get_close_matches(norm, cand, n=limit, cutoff=0.6)
 
     def stats(self) -> dict[str, object]:

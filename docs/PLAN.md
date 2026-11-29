@@ -56,6 +56,26 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Visor 3D (2b) hecho (2026-11-29):** el botón «Ver en 3D» de «Archivos» abre el modelo con sus texturas, en OpenGL de función fija con PyOpenGL. Se rota arrastrando y se acerca con la rueda. Cada pieza se puede ocultar, y las piezas sin textura se ven con cuadros magenta y un aviso de qué `.rsh` falta. La pestaña «UV» muestra la textura de la pieza elegida con sus triángulos encima. Lee las texturas incrustadas en el `.whm` y las `.rsh` del índice (DXT1, DXT3, DXT5 y sin comprimir). Sin animaciones. Pendiente: color de equipo (`.wtp`) y texturas `.rtx`.
 
+### Próxima sesión: etapa 4 (intérprete de errores y lanzador)
+
+Punto de partida para cuando el usuario diga "continúa con la etapa 4":
+
+1. **Lector de `warnings.log`** (`dawn_tool/logs/`): está en la raíz del juego y **se sobrescribe en cada ejecución**, así que hay que copiarlo con fecha a `%LOCALAPPDATA%\DawnTool\logs` antes de analizarlo.
+   - Formato: `HH:MM:SS.cc`, tres espacios y el mensaje; la categoría va con ` -- ` o ` - `.
+   - Hay que separar el log por bloques `MOD -- Initializing Mod` / `Shutting down Mod`.
+   - Formato, categorías y ruido normal: `docs/REFERENCIA.md`, sección 0, "warnings.log real", y sección 4.
+2. **Reglas, cada una con causa y acción, cruzando el log con el índice:**
+   - `LOCALIZER ... does not fit in a valid key range`: el idioma no coincide. Cruzar los IDs con los `.ucs` y `index/resolver` (`locale_dirs`).
+   - `... does not exist!`: IDs que ningún `.ucs` define; buscar quién los usa con `search`.
+   - `Failed to load archive` / `Failed to open folder`: separar el ruido conocido de los problemas reales, con `resolver.sources`.
+   - `GAME -- Failed to load '<archivo>'`: usar `Index.similar` para nombres parecidos.
+   - Error de la IA `bad ability name: chaos_forced_labor`: la habilidad **sí existe** (`attrib/abilities/chaos_forced_labor.rgd`), y la piden `ai/races/chaos_marine_race/tactics/slavetactic.ai` (mod) y `ai/tactics/chaosmarines/slavetactic.ai` (DXP2). Investigar la causa real: quizá la raza o el squad que la usa no la tiene.
+   - SCAR: `SCAR ERROR`, `Callstack`, `Lua <archivo> Ln <n>`.
+   - Tiempos sospechosos (cuelgues) y la última línea (cierre normal o no).
+3. **Interfaz:** pestaña «Errores» que carga el último log (o uno elegido), agrupa por regla, muestra causa y acción, y con doble clic abre el archivo implicado en «Archivos».
+4. **Lanzador:** abrir `darkcrusade.exe -modname <mod> -dev -nomovies` con `subprocess`; al cerrar el juego, copiar y analizar el log. Opcional: apoyo de la API de Claude para errores que las reglas no cubran.
+5. Probar con el `warnings.log` real del usuario (6520 líneas), sin subirlo al repositorio: usar `DAWN_GAME_DIR`.
+
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
 - Escritura de SGA (etapa 5), caché del índice y la carpeta `Engine`.

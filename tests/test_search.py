@@ -155,7 +155,7 @@ def test_cli(idx, monkeypatch, capsys):
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
     assert cli.main(["indexar"]) == 0
     out = capsys.readouterr().out
-    assert "MiMod → DXP2 → W40k" in out and "no está verificado" in out
+    assert "MiMod → DXP2 → W40k" in out and "orden de prioridad" in out
     assert cli.main(["buscar", "weapon\\chaos_bolter", "--sin-textos"]) == 0
     out = capsys.readouterr().out
     assert "attrib/ebps/races/chaos/marine.rgd" in out and "resultados" in out

@@ -11,9 +11,9 @@ Orden de prioridad (docs/REFERENCIA.md, sección 3):
 - El mod va antes que sus requeridos, y los requeridos en el orden en que
   aparecen, en profundidad y sin repetir.
 - Dentro de cada módulo, las carpetas sueltas (DataFolder) van antes que los
-  SGA (ArchiveFile). **[verificar]**: es lo que cree la comunidad, pero no
-  está probado. Por eso el indexador guarda todas las versiones de cada
-  archivo y la interfaz muestra que el orden no está verificado.
+  SGA (ArchiveFile): un archivo suelto gana sobre el del .sga del mismo módulo
+  si tiene la misma ruta; entre módulos manda el orden de los módulos.
+  **[confirmado por el usuario en el juego, 2026-11-29]**
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from typing import Literal
 from dawn_tool.errors import ConfigError
 from dawn_tool.formats.module import ModuleFile
 
-PRIORITY_VERIFIED = False
-"""Pasa a True cuando se compruebe en el juego el orden entre DataFolder y ArchiveFile."""
+PRIORITY_VERIFIED = True
+"""Comprobado en el juego el 2026-11-29 (ver docstring del módulo)."""
 
 # Local.ini guarda 0, 1 o 2. El 2 está comprobado con warnings.log (el juego buscó
 # Data_Whm\High, Data_Sound\Full y Data_Shared_Textures\Full). 0 y 1 son suposiciones.

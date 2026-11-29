@@ -31,7 +31,8 @@ def mod(tmp_path) -> Path:
     root = tmp_path / "MiMod"
     (root / "Data" / "attrib" / "weapon").mkdir(parents=True)
     (root / "Data" / "attrib" / "weapon" / "bolter.rgd").write_bytes(b"\x00\x01binario\x00")
-    (root / "Data" / "texto.lua").write_text("GameData = Inherit('x')\ndamage = 10\n", encoding="utf-8")
+    # write_bytes y no write_text: en Windows write_text convierte \n en \r\n
+    (root / "Data" / "texto.lua").write_bytes(b"GameData = Inherit('x')\ndamage = 10\n")
     (root / "Locale" / "English").mkdir(parents=True)
     (root / "Locale" / "English" / "mod.ucs").write_bytes("﻿1\tuno\r\n".encode("utf-16-le"))
     (root / "borrar.txt").write_text("adiós", encoding="utf-8")

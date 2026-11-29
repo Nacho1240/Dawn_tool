@@ -1,0 +1,56 @@
+# Plan de Dawn Tool
+
+## Cimientos
+
+Se construyen una vez y los usan todas las herramientas.
+
+| Pieza | Para qué sirve | Complejidad |
+|---|---|---|
+| Lector y escritor de `.ucs` | Textos del juego (UTF-16 LE, `ID<tab>texto`) | Baja |
+| Lector y escritor de SGA | Abrir los archivos del juego base y empaquetar el mod | Media |
+| Lector de Relic Chunky | Modelos `.whm`, texturas `.rsh` y color de equipo `.wtp` | Media |
+| Lector y escritor de RGD + diccionario de nombres | Attrib completo (daño, vida, costos, herencia). Los RGD guardan un hash de cada nombre de campo, así que hace falta un diccionario de hashes a nombres | Media-alta |
+| Indexador del mod | Combina el mod, los mods requeridos y el juego base según el `.module`, y resuelve qué archivo gana en cada ruta | Media, y es la pieza clave |
+
+## Herramientas
+
+| # | Herramienta | Complejidad | Notas |
+|---|---|---|---|
+| 1 | Editor de daño | Media | Elegir la unidad, seguir la cadena unidad → squad → armas, subir o bajar el daño en %, ver antes y después. Avisar si un arma es compartida y ofrecer duplicarla |
+| 2a | Revisor de rutas de texturas | Baja-media | Qué texturas pide cada modelo y si existen. Se puede pasar por todo el mod de una vez |
+| 2b | Visor 3D estático | Media-alta | Malla y UV del `.whm` con la textura del `.rsh` y color de equipo opcional. Rotar y hacer zoom. Pieza sin textura con patrón de cuadros. Vista 2D de la textura con las líneas UV encima. **Sin animaciones** |
+| 3 | Intérprete de errores | Media | Lee `warnings.log` y da causa + acción recomendada, revisando el mod (archivo que no existe, archivo parecido con otra mayúscula, herencia rota, error de SCAR/Lua con su línea). Apoyo opcional de la API de Claude para errores que las reglas no cubran |
+| 4 | Visor de herencia | Media | De qué nivel sale cada valor del attrib y qué archivos heredan de uno |
+| 5 | Búsqueda en todo el mod | Baja-media | Responder cosas como "¿qué unidades usan esta arma?" o "¿dónde aparece este valor?", buscando también dentro de los RGD |
+| 6 | Asistente de clonado | Alta | Crea una unidad nueva desde otra: ebps, sbps, armas, textos `.ucs`, iconos, menú de construcción y requisitos. Vista previa y opción de deshacer obligatorias |
+| 7 | Gestor de `.ucs` | Baja-media | Edición en tabla, IDs libres automáticos, duplicados, textos sin usar o que faltan |
+| 8 | Empaquetador | Media | Validar el `.module`, detectar archivos sin usar y generar el `.sga` |
+| 9 | Árbol tecnológico | Visor: media. Editor: alta | Diagrama de investigaciones, requisitos y desbloqueos. Detectar unidades imposibles de construir. Primero el visor, después la edición |
+| 10 | Detector de conflictos | Baja-media | Archivos que se pisan entre mods (fácil) y diferencias campo por campo (media) |
+
+Lo más riesgoso: el diccionario de RGD, el asistente de clonado y el editor del árbol tecnológico.
+Lo que más rinde por esfuerzo: la búsqueda, el gestor de `.ucs`, el revisor de rutas y el detector de conflictos.
+
+## Etapas
+
+1. **Cimientos:** `.ucs`, SGA (lectura), chunky, RGD + diccionario, indexador. Además la búsqueda (5), que casi sale gratis con el indexador.
+2. **Balance:** editor de daño (1) y visor de herencia (4).
+3. **Texturas:** revisor de rutas (2a) y visor 3D (2b).
+4. **Errores:** intérprete de errores (3) y lanzador de pruebas (abrir Dark Crusade con el mod en modo `-dev`, sin videos, y pasar el log al intérprete al cerrar el juego).
+5. **Estructura y publicación:** gestor de `.ucs` (7), detector de conflictos (10), empaquetador (8) con escritura de SGA, asistente de clonado (6) y árbol tecnológico (9).
+
+Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
+
+## Uso de agentes
+
+- **Opus:** arquitectura, interfaces entre módulos, especificaciones y tests que cada módulo debe pasar. También los formatos difíciles (RGD, chunky), herencia, clonado, revisión e integración.
+- **Sonnet:** implementar módulos ya especificados y con tests definidos, en paralelo y cada uno en su propio worktree. Por ejemplo: `.ucs`, SGA, gestor de `.ucs`, detector de conflictos.
+- **Haiku:** solo lectura acotada, como inventariar archivos del juego o del mod, clasificar muchos logs o resumir documentación. No escribe código de este proyecto.
+
+Los agentes entran recién cuando las interfaces están definidas. Sin una especificación precisa, integrar cuesta más que escribir el código directamente.
+
+## Decisiones
+
+- 2026-11-28: herramienta independiente, no forma parte de Casita Bots.
+- 2026-11-28: el visor 3D es estático; no se implementan animaciones.
+- 2026-11-28: el daño se edita en los RGD de armas del attrib, no en los `.ucs`, que solo guardan textos.

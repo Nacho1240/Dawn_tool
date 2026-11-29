@@ -1,0 +1,28 @@
+# Archivos del juego y de mods: nunca se suben (repositorio público)
+*.sga
+*.rgd
+*.whm
+*.whe
+*.wha
+*.rsh
+*.rtx
+*.wtp
+*.ucs
+*.module
+*.log
+/juego/
+/mods/
+/muestras/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv*/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Configuración local (rutas del usuario)
+config.local.*
+.env

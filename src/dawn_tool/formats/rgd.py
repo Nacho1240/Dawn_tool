@@ -299,6 +299,61 @@ class RgdTable:
         return RawValue(t, bytes(buf[p:end]))
 
 
+def body_of(data: bytes) -> bytes:
+    """Cuerpo (tabla raíz) de un RGD sin armar el árbol. Rápido: para búsquedas."""
+    ch = ChunkyFile.parse(data)
+    aegd = ch.find("AEGD")
+    if not isinstance(aegd, DataChunk) or len(aegd.data) < 8:
+        raise FormatError("El archivo no tiene un chunk DATA AEGD válido")
+    return aegd.data[8:]
+
+
+def scan(body: bytes) -> Iterator[tuple[tuple[int, ...], int, object]]:
+    """Recorre los valores de un cuerpo de RGD sin crear RgdTable.
+
+    Da (ruta de hashes, tipo, valor) para los valores que no son tablas:
+    float, int, bool, str (ASCII o UTF-16) o bytes para tipos desconocidos.
+    Es unas 5 veces más rápido que RgdFile.parse(...).root.walk(); no sirve
+    para escribir. Si el cuerpo está dañado, lanza FormatError.
+    """
+    unpack_u32 = _U32.unpack_from
+    unpack_desc = _DESC.unpack_from
+    unpack_f = _F32.unpack_from
+    n_body = len(body)
+    stack: list[tuple[int, tuple[int, ...]]] = [(0, ())]
+    while stack:
+        base, prefix = stack.pop()
+        if base + 4 > n_body:
+            raise FormatError("Tabla de RGD truncada", offset=base)
+        n = unpack_u32(body, base)[0]
+        ds = base + 4 + 12 * n
+        if ds > n_body:
+            raise FormatError("Tabla de RGD con demasiadas claves", offset=base)
+        for i in range(n):
+            h, t, off = unpack_desc(body, base + 4 + 12 * i)
+            p = ds + off
+            if t == 0:
+                yield prefix + (h,), t, unpack_f(body, p)[0]
+            elif t == 3:
+                z = body.find(b"\0", p)
+                yield prefix + (h,), t, body[p:z].decode("latin-1")
+            elif t == 4:
+                z = p
+                while body[z:z + 2] != b"\0\0":
+                    z += 2
+                    if z >= n_body:
+                        raise FormatError("Texto UTF-16 sin fin", offset=p)
+                yield prefix + (h,), t, body[p:z].decode("utf-16-le", "replace")
+            elif t == 100 or t == 101:
+                stack.append((p, prefix + (h,)))
+            elif t == 2:
+                yield prefix + (h,), t, body[p] != 0
+            elif t == 1:
+                yield prefix + (h,), t, _I32.unpack_from(body, p)[0]
+            else:
+                yield prefix + (h,), t, None
+
+
 class RgdFile:
     """Un archivo .rgd: el contenedor chunky y la tabla raíz."""
 

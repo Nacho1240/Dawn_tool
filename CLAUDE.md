@@ -18,6 +18,15 @@ El plan completo (herramientas, complejidad, etapas, uso de agentes) está en `d
 4. **Commits:** no agregar líneas `Co-Authored-By` ni ninguna referencia a Claude o a una IA en los commits ni en los PR.
 5. **Probar en Windows.** Cuidado con rutas (mayúsculas y minúsculas, barras invertidas), codificaciones (`.ucs` es UTF-16 LE) y permisos (por ejemplo, los enlaces simbólicos requieren privilegios en Windows).
 
+## Agentes
+
+La sesión principal (Opus) diseña, especifica, revisa e integra. Delega así:
+
+- **`lector`** (Haiku, solo lectura): inventarios, búsquedas, clasificar logs y resumir documentación.
+- **`implementador`** (Sonnet): módulos que ya tienen especificación y tests definidos. Lánzalo siempre con aislamiento en worktree. Si hay varios módulos independientes, se pueden lanzar en paralelo.
+
+Todo lo que devuelva un subagente se revisa antes de integrarlo. Los formatos difíciles (RGD, chunky), la herencia, el clonado y la integración los hace la sesión principal.
+
 ## Stack propuesto
 
 - Python 3.12, interfaz con PySide6 y visor 3D con OpenGL (QOpenGLWidget o moderngl).

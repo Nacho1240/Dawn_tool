@@ -12,7 +12,7 @@ import synth  # noqa: E402
 from dawn_tool import config  # noqa: E402
 from dawn_tool.formats.rgd import RgdFile, RgdTable  # noqa: E402
 
-from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtCore import QThreadPool, Qt  # noqa: E402
 
 
 def _esperar(app, cond, segundos=30):
@@ -70,4 +70,54 @@ def test_abrir_mod_archivos_y_buscar(app, tmp_path, monkeypatch):
     _esperar(app, lambda: win.btn_buscar.isEnabled() and win.tbl_res.rowCount() > 0)
     assert win.tbl_res.item(0, 0).text() == "attrib/ebps/marine.rgd"
     assert win.tbl_res.item(0, 2).text() == "combat_ext/weapon"
+    win.close()
+
+
+def _fin_tareas(app):
+    _esperar(app, lambda: QThreadPool.globalInstance().activeThreadCount() == 0)
+
+
+def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
+    import test_attrib
+    from dawn_tool.attrib.damage import weapon_damage
+    from dawn_tool.index.indexer import Index
+    from dawn_tool.index.resolver import resolve
+    from PySide6.QtWidgets import QMessageBox
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_attrib.MOD})
+    (g / "DXP2" / "DXP2Data.sga").write_bytes(synth.make_sga({"attrib/weapon/plasma.rgd": test_attrib.arma(30, 40)}))
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None and win.tab_dano.users is not None)
+    tab = win.tab_dano
+    tab._unidad("attrib/ebps/marine.rgd")
+    assert tab.tbl.rowCount() == 3
+    assert tab.tbl.item(0, 7).text() == "2 unidades"          # el bólter lo comparte el sargento
+    tab.tbl.item(0, 0).setCheckState(Qt.CheckState.Unchecked)  # solo plasma y espada
+    tab.pct.setValue(50)
+    tab._preview()
+    assert {(r.weapon, r.field) for r in tab.dp.rows} == {
+        ("attrib/weapon/plasma.rgd", "min_damage"), ("attrib/weapon/plasma.rgd", "max_damage"),
+        ("attrib/weapon/espada.rgd", "min_damage"), ("attrib/weapon/espada.rgd", "max_damage")}
+    assert tab.btn_apl.isEnabled() and "MiMod" in tab.lbl_prev.text()
+    tab._aplicar()
+    _esperar(app, lambda: win.index is not None and win.tab_dano.users is not None)
+    _fin_tareas(app)
+    i2 = Index.build(resolve(g, "MiMod"))
+    assert weapon_damage(i2, "attrib/weapon/espada.rgd")["min_damage"] == 60.0
+    assert weapon_damage(i2, "attrib/weapon/plasma.rgd")["min_damage"] == 45.0
+    i2.close()
+    tab._deshacer()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    i3 = Index.build(resolve(g, "MiMod"))
+    assert weapon_damage(i3, "attrib/weapon/espada.rgd")["min_damage"] == 40.0
+    assert i3.winner("attrib/weapon/plasma.rgd").source.module == "DXP2"  # la copia del mod se borró
+    i3.close()
     win.close()

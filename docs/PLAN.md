@@ -45,6 +45,11 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Etapa 1 terminada.** Probada con 3rd Generation (92.804 rutas): `.ucs`, SGA (lectura perezosa), chunky, RGD con hash y diccionario, `.module`, resolver, indexador, transacciones con deshacer y búsqueda (5). Interfaz con tres pestañas: Resumen (cadena de módulos, orígenes y problemas), Archivos (versiones de cada archivo y árbol de campos de los RGD) y Buscar. Comandos de consola `config`, `indexar`, `buscar` y `versiones`. Hay 209 tests; los marcados `real` usan la instalación local.
 
+**Etapa 2 (2026-11-29), parte principal hecha:**
+- Editor de daño (1), en la pestaña «Daño»: elegir la unidad (ebps), ver todas sus armas (todos los hardpoints y las ranuras de mejora) con su daño mínimo, máximo y de moral, y cuántas unidades comparten cada una. El cambio en % tiene vista previa de antes y después, aviso si el arma es compartida y la opción de duplicarla para cambiar solo esa unidad. Se aplica con respaldo y se puede deshacer. Todo se escribe en la primera carpeta de datos del mod elegido; el juego base y los mods requeridos no se tocan.
+- Visor de herencia (4), con el botón «De dónde sale cada valor» de «Archivos»: compara campo por campo todas las versiones de un RGD y dice qué módulo define el valor que usa el juego. Los RGD de Dark Crusade guardan los valores ya resueltos: la cadena `Inherit(...)` solo se ve en los `.lua`, que casi ningún mod trae.
+- Falta: elegir por squad (sbps → ebps), mostrar los `$REF` de cada tabla y la herencia Lua cuando haya `.lua`.
+
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
 - Escritura de SGA (etapa 5), caché del índice y la carpeta `Engine`.

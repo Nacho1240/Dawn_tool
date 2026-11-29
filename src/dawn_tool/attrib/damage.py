@@ -189,7 +189,8 @@ def plan_damage(index: Index, weapons: list[str], pct: float, *, fields: tuple[s
                 unit_rgd = RgdFile.parse(index.read(unit), source=unit)
             _repoint(unit_rgd.root, w, path_to_weapon_ref(destino))
         elif otros:
-            dp.warnings.append(f"{vpaths.name(w)} también la usan {len(otros)} unidades más "
+            cuantas = "otra unidad" if len(otros) == 1 else f"{len(otros)} unidades más"
+            dp.warnings.append(f"{vpaths.name(w)} también la usa{'n' if len(otros) > 1 else ''} {cuantas} "
                                f"(por ejemplo {', '.join(vpaths.name(u) for u in otros[:3])}); "
                                "el cambio les afecta a todas. Marca «duplicar» para cambiar solo esta unidad.")
         for f in fields:

@@ -50,6 +50,7 @@ class MainWindow(QMainWindow):
         self.index: Index | None = None
         self.dic: RgdDictionary | None = None
         self._tasks: list[Task] = []
+        self._seleccionar: str | None = None
 
         central = QWidget()
         lay = QVBoxLayout(central)
@@ -58,6 +59,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._tab_resumen(), "Resumen")
         self.tabs.addTab(self._tab_archivos(), "Archivos")
         self.tabs.addTab(self._tab_buscar(), "Buscar")
+        from dawn_tool.gui.damage_tab import DamageTab
+        self.tab_dano = DamageTab(self)
+        self.tabs.addTab(self.tab_dano, "Daño")
         lay.addWidget(self.tabs)
         self.setCentralWidget(central)
 
@@ -154,12 +158,21 @@ class MainWindow(QMainWindow):
         self._habilitar(True)
         self._llenar_resumen()
         self._llenar_archivos()
+        self.tab_dano.cargar()
+        if self._seleccionar:
+            self.tab_dano._unidad(self._seleccionar)
+            self._seleccionar = None
         st = self.index.stats()
         self.statusBar().showMessage(f"{self.index.resolved.name}: {st['rutas']} archivos, "
                                      f"{st['pisadas']} pisados por otro ({st['segundos']} s).")
 
+    def recargar(self, seleccionar: str | None = None) -> None:
+        """Vuelve a abrir el mod (después de escribir) y, si se pide, vuelve a la unidad."""
+        self._seleccionar = seleccionar
+        self._abrir()
+
     def _habilitar(self, on: bool) -> None:
-        for i in (1, 2):
+        for i in (1, 2, 3):
             self.tabs.setTabEnabled(i, on)
 
     def _correr(self, fn, ok, mensaje: str) -> None:
@@ -267,9 +280,15 @@ class MainWindow(QMainWindow):
 
         der = QWidget()
         dv = QVBoxLayout(der)
+        fila = QHBoxLayout()
         self.lbl_archivo = QLabel()
         self.lbl_archivo.setWordWrap(True)
-        dv.addWidget(self.lbl_archivo)
+        fila.addWidget(self.lbl_archivo, 1)
+        self.btn_origen = QPushButton("De dónde sale cada valor")
+        self.btn_origen.setEnabled(False)
+        self.btn_origen.clicked.connect(self._origenes)
+        fila.addWidget(self.btn_origen)
+        dv.addLayout(fila)
         self.tbl_versiones = QTableWidget(0, 4)
         self.tbl_versiones.setHorizontalHeaderLabels(["", "Origen", "Tamaño", "Ruta original"])
         self.tbl_versiones.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
@@ -303,6 +322,8 @@ class MainWindow(QMainWindow):
             return
         versiones = self.index.versions(path)
         n = len(versiones)
+        self._ruta_actual = path
+        self.btn_origen.setEnabled(path.endswith(".rgd") and n > 1)
         self.lbl_archivo.setText(f"<b>{path}</b>" + (f" — {n} versiones; gana la primera" if n > 1 else ""))
         self.tbl_versiones.setRowCount(n)
         for row, e in enumerate(versiones):
@@ -331,6 +352,13 @@ class MainWindow(QMainWindow):
                 self._arbol(it, v)
             else:
                 QTreeWidgetItem(parent, [nombre, _fmt(v), _TYPE_NAME.get(t, f"tipo {t}")])
+
+    def _origenes(self) -> None:
+        from dawn_tool.gui.damage_tab import show_origins
+        try:
+            show_origins(self, self, self._ruta_actual)
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", f"No se pudieron comparar las versiones: {e}")
 
     def ir_a(self, path: str) -> None:
         self.tabs.setCurrentIndex(1)

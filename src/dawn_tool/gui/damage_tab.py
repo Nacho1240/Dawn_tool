@@ -1,0 +1,263 @@
+"""Pestaña «Daño» (herramienta 1) y diálogo «De dónde sale cada valor» (herramienta 4)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QSortFilterProxyModel, QStringListModel, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QCheckBox, QDialog, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
+    QMessageBox, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from dawn_tool.attrib.compare import MISSING, compare_versions
+from dawn_tool.attrib.damage import DamagePlan, plan_damage, unit_weapons, weapon_damage, weapon_users
+from dawn_tool.safety.transaction import TransactionError, list_transactions
+
+if TYPE_CHECKING:
+    from dawn_tool.gui.main_window import MainWindow
+
+
+def _ro(v: object) -> QTableWidgetItem:
+    it = QTableWidgetItem("" if v is None else (f"{v:.4g}" if isinstance(v, float) else str(v)))
+    it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    return it
+
+
+class DamageTab(QWidget):
+    def __init__(self, win: "MainWindow") -> None:
+        super().__init__()
+        self.win = win
+        self.users: dict[str, list[str]] | None = None
+        self.unit: str | None = None
+        self.slots = []
+        self.dp: DamagePlan | None = None
+
+        split = QSplitter()
+        izq = QWidget()
+        iv = QVBoxLayout(izq)
+        self.txt = QLineEdit()
+        self.txt.setPlaceholderText("Filtrar unidades (ebps): chaos_marine")
+        iv.addWidget(self.txt)
+        self.model = QStringListModel()
+        self.proxy = QSortFilterProxyModel()
+        self.proxy.setSourceModel(self.model)
+        self.proxy.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.txt.textChanged.connect(self.proxy.setFilterFixedString)
+        self.lst = QListView()
+        self.lst.setModel(self.proxy)
+        self.lst.setUniformItemSizes(True)
+        self.lst.selectionModel().currentChanged.connect(lambda c, _p: self._unidad(c.data()))
+        iv.addWidget(self.lst)
+        split.addWidget(izq)
+
+        der = QWidget()
+        dv = QVBoxLayout(der)
+        self.lbl = QLabel("Elige una unidad. Se muestran todas sus armas: todos los hardpoints y las mejoras.")
+        self.lbl.setWordWrap(True)
+        dv.addWidget(self.lbl)
+        self.tbl = QTableWidget(0, 8)
+        self.tbl.setHorizontalHeaderLabels(["Cambiar", "Hardpoint", "Ranura", "Arma", "Mín.", "Máx.", "Moral", "La usan"])
+        self.tbl.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.tbl.verticalHeader().hide()
+        dv.addWidget(self.tbl, 2)
+
+        h = QHBoxLayout()
+        h.addWidget(QLabel("Cambio:"))
+        self.pct = QDoubleSpinBox()
+        self.pct.setRange(-95, 1000)
+        self.pct.setSuffix(" %")
+        self.pct.setValue(10)
+        h.addWidget(self.pct)
+        self.chk_min = QCheckBox("Mínimo")
+        self.chk_max = QCheckBox("Máximo")
+        self.chk_moral = QCheckBox("Daño a la moral")
+        self.chk_min.setChecked(True)
+        self.chk_max.setChecked(True)
+        for c in (self.chk_min, self.chk_max, self.chk_moral):
+            h.addWidget(c)
+        self.chk_dup = QCheckBox("Duplicar las armas compartidas para cambiar solo esta unidad")
+        h.addWidget(self.chk_dup)
+        h.addStretch(1)
+        dv.addLayout(h)
+        h2 = QHBoxLayout()
+        self.btn_prev = QPushButton("Vista previa")
+        self.btn_prev.clicked.connect(self._preview)
+        self.btn_apl = QPushButton("Aplicar")
+        self.btn_apl.setEnabled(False)
+        self.btn_apl.clicked.connect(self._aplicar)
+        self.btn_undo = QPushButton("Deshacer el último cambio")
+        self.btn_undo.clicked.connect(self._deshacer)
+        for b in (self.btn_prev, self.btn_apl, self.btn_undo):
+            h2.addWidget(b)
+        h2.addStretch(1)
+        dv.addLayout(h2)
+        self.lbl_prev = QLabel()
+        self.lbl_prev.setWordWrap(True)
+        dv.addWidget(self.lbl_prev)
+        self.tbl_prev = QTableWidget(0, 4)
+        self.tbl_prev.setHorizontalHeaderLabels(["Archivo que se escribe", "Campo", "Antes", "Después"])
+        self.tbl_prev.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tbl_prev.verticalHeader().hide()
+        dv.addWidget(self.tbl_prev, 1)
+        split.addWidget(der)
+        split.setSizes([380, 900])
+        QVBoxLayout(self).addWidget(split)
+
+    # ------------------------------------------------------------------ datos
+
+    def cargar(self) -> None:
+        """Se llama al abrir un mod."""
+        idx = self.win.index
+        self.users = None
+        self.model.setStringList(idx.under("attrib/ebps", ".rgd"))
+        self.tbl.setRowCount(0)
+        self.win._correr(lambda _p: weapon_users(idx), self._usuarios, "Buscando qué unidades usa cada arma…")
+
+    def _usuarios(self, users) -> None:
+        self.users = users
+        self.win.statusBar().showMessage(f"{len(users)} armas usadas por alguna unidad.")
+        if self.unit:
+            self._unidad(self.unit)
+
+    def _unidad(self, path: str | None) -> None:
+        if not path or not self.win.index:
+            return
+        self.unit = path
+        self.dp = None
+        self.btn_apl.setEnabled(False)
+        idx = self.win.index
+        try:
+            self.slots = unit_weapons(idx, path)
+        except Exception as e:
+            self.lbl.setText(f"No se pudo leer {path}: {e}")
+            return
+        self.lbl.setText(f"<b>{path}</b> — {len(self.slots)} armas (la ranura weapon_01 es la de serie; "
+                         "las demás son mejoras)")
+        t = self.tbl
+        t.setRowCount(len(self.slots))
+        for row, s in enumerate(self.slots):
+            chk = QTableWidgetItem()
+            chk.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            chk.setCheckState(Qt.CheckState.Checked if s.exists else Qt.CheckState.Unchecked)
+            t.setItem(row, 0, chk)
+            dano = {}
+            if s.exists:
+                try:
+                    dano = weapon_damage(idx, s.path)
+                except Exception:
+                    dano = {}
+            n = len(self.users.get(s.path, [])) if self.users is not None else None
+            vals = [s.hardpoint, s.slot, s.path if s.exists else f"{s.ref}  (no existe)",
+                    dano.get("min_damage"), dano.get("max_damage"), dano.get("morale_damage"),
+                    "…" if n is None else (f"{n} unidades" if n != 1 else "solo esta")]
+            for col, v in enumerate(vals, 1):
+                it = _ro(v)
+                if not s.exists:
+                    it.setForeground(QColor("#c62828"))
+                elif col == 7 and n and n > 1:
+                    it.setForeground(QColor("#ef6c00"))
+                t.setItem(row, col, it)
+        t.resizeColumnsToContents()
+
+    def _elegidas(self) -> list[str]:
+        return [s.path for row, s in enumerate(self.slots)
+                if s.exists and self.tbl.item(row, 0).checkState() == Qt.CheckState.Checked]
+
+    # ---------------------------------------------------------------- acciones
+
+    def _campos(self) -> tuple[str, ...]:
+        return tuple(f for f, c in (("min_damage", self.chk_min), ("max_damage", self.chk_max),
+                                    ("morale_damage", self.chk_moral)) if c.isChecked())
+
+    def _preview(self) -> None:
+        armas = self._elegidas()
+        if not self.unit or not armas or not self._campos():
+            QMessageBox.information(self, "Dawn Tool", "Elige al menos un arma y un campo.")
+            return
+        if self.users is None:
+            QMessageBox.information(self, "Dawn Tool", "Espera a que termine de calcular qué unidades usan cada arma.")
+            return
+        try:
+            self.dp = plan_damage(self.win.index, armas, self.pct.value(), fields=self._campos(),
+                                  unit=self.unit, duplicate_shared=self.chk_dup.isChecked(), users=self.users)
+            prev = self.dp.plan.preview()
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return
+        t = self.tbl_prev
+        t.setRowCount(len(self.dp.rows))
+        for row, r in enumerate(self.dp.rows):
+            for col, v in enumerate([r.weapon, r.field, r.before, r.after]):
+                t.setItem(row, col, _ro(v))
+        archivos = "; ".join(f"{p.kind.value} {p.rel}" for p in prev)
+        avisos = "".join(f"<br><span style='color:#ef6c00'>⚠ {w}</span>" for w in self.dp.warnings)
+        self.lbl_prev.setText(f"Se escribe en <b>{self.dp.target}</b> (la carpeta de mayor prioridad del mod; "
+                              f"el juego base no se toca): {archivos}.{avisos}")
+        self.btn_apl.setEnabled(bool(self.dp.rows))
+
+    def _aplicar(self) -> None:
+        if not self.dp:
+            return
+        n = len(self.dp.plan.preview())
+        if QMessageBox.question(self, "Dawn Tool", f"Se van a escribir {n} archivos en {self.dp.target}. "
+                                "Se guarda un respaldo y se puede deshacer. ¿Seguir?") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            t = self.dp.plan.apply()
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return
+        QMessageBox.information(self, "Dawn Tool", f"Listo. Respaldo en {t.backup_dir}.")
+        self.dp = None
+        self.btn_apl.setEnabled(False)
+        self.win.recargar(seleccionar=self.unit)
+
+    def _deshacer(self) -> None:
+        if not self.win.index:
+            return
+        from dawn_tool.attrib.damage import target_folder
+        destino = target_folder(self.win.index)
+        cands = [t for t in list_transactions() if t.status == "aplicada" and t.root == destino]
+        if not cands:
+            QMessageBox.information(self, "Dawn Tool", "No hay cambios para deshacer en este mod.")
+            return
+        t = cands[0]
+        if QMessageBox.question(self, "Dawn Tool", f"¿Deshacer «{t.description}» ({t.created})?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            t.undo()
+        except TransactionError as e:
+            if QMessageBox.question(self, "Dawn Tool", f"{e}\n\n¿Deshacer igual y sobrescribir esos archivos?") \
+                    != QMessageBox.StandardButton.Yes:
+                return
+            t.undo(force=True)
+        self.win.recargar(seleccionar=self.unit)
+
+
+def show_origins(parent: QWidget, win: "MainWindow", path: str) -> None:
+    """Diálogo: de qué versión (módulo) sale cada valor de un RGD."""
+    versiones, campos = compare_versions(win.index, path)
+    dic = win.dic
+    d = QDialog(parent)
+    d.setWindowTitle(f"De dónde sale cada valor — {path}")
+    d.resize(1100, 640)
+    v = QVBoxLayout(d)
+    v.addWidget(QLabel(f"{len(campos)} campos con valores distintos entre las {len(versiones)} versiones. "
+                       "«Sale de» es el nivel más bajo que ya tiene el valor que usa el juego."))
+    t = QTableWidget(len(campos), len(versiones) + 2)
+    t.setHorizontalHeaderLabels(["Campo"] + [e.source.label for e in versiones] + ["Sale de"])
+    t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+    t.verticalHeader().hide()
+    for row, c in enumerate(campos):
+        t.setItem(row, 0, _ro(dic.path_label(c.field) if dic else "/".join(f"0x{h:08x}" for h in c.field)))
+        for col, val in enumerate(c.values, 1):
+            it = _ro("—" if val is MISSING else val)
+            if col - 1 == c.winner_from:
+                it.setBackground(QColor("#e8f5e9"))
+            t.setItem(row, col, it)
+        t.setItem(row, len(versiones) + 1, _ro(versiones[c.winner_from].source.module))
+    v.addWidget(t)
+    d.exec()

@@ -54,3 +54,5 @@ Los agentes entran recién cuando las interfaces están definidas. Sin una espec
 - 2026-11-28: herramienta independiente, no forma parte de Casita Bots.
 - 2026-11-28: el visor 3D es estático; no se implementan animaciones.
 - 2026-11-28: el daño se edita en los RGD de armas del attrib, no en los `.ucs`, que solo guardan textos.
+- 2026-11-28: el proyecto pasa a GPL-3.0-or-later (uso personal, sin distribución). Se permiten dependencias GPL como las de MAK-Relic-Tool. Corsix's Mod Studio queda solo como documentación.
+- 2026-11-28: mod de ejemplo para pruebas: Dawn of War: 3rd Generation (`DOW3G_Data_DC.module`, que requiere `DOW3G_Assets.module`). Es un mod grande, así que sirve como prueba de carga y de casos raros.

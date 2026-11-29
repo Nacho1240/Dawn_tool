@@ -10,6 +10,48 @@ Fecha de la investigación: 2026-11-28.
 
 ---
 
+## 0. Comprobado en la instalación del usuario (2026-11-28)
+
+Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of War Dark Crusade` (Steam, edición clásica). Estos datos tienen prioridad sobre el resto del documento.
+
+**Instalación**
+- Ejecutable `darkcrusade.exe` (en minúsculas). Carpetas `W40k`, `DXP2`, `Engine`, `Logfiles` y `Profiles`; módulos `W40k.module` y `DXP2.module` en la raíz.
+- Los SGA del juego están en `DXP2\` (`DXP2Data.sga`, `DXP2Data-Whm-High.sga`, `DXP2Data-SharedTextures-Full.sga`, `DXP2Data-Sound-*.sga`, `DXP2Data-Music.sga`) y en `W40k\`. El más grande pesa unos 780 MB. **No copiarlos: leerlos en su lugar.**
+- `Logfiles` está vacío y no hay `warnings.log` en la raíz. El juego todavía no se ha ejecutado con el mod. Antes de la etapa del intérprete, el usuario tiene que jugar una partida y ver dónde aparece el log.
+
+**`.module` reales**
+- `DllName = WXPMod` en todos (Dark Crusade clásico; en DE es distinto).
+- `UIName` puede ser un ID de texto `.ucs` con `$` (por ejemplo `$550000`) o un texto normal.
+- Comentario de Relic dentro de `DXP2.module`: el orden importa y lo que se registra primero se busca primero. Es decir, **el índice más bajo tiene prioridad**. Vale para `DataFolder` y `ArchiveFile`. **[confirmado]**
+- Las rutas usan variables: `%LOCALE%`, `%TEXTURE-LEVEL%`, `%SOUND-LEVEL%`, `%MODEL-LEVEL%`. Los valores salen de los nombres de los SGA presentes (`Full`, `Low`, `Med`, `High`, `Medium`) y de la configuración del juego. `W40k.ini` tiene secciones `[lang:<idioma>]`. Resolver cada variable y, si hay duda, mostrar las opciones. **[verificar de dónde se toma cada valor]**
+- `ArchiveFile.1 =` puede venir **vacío**. Hay que ignorarlo sin fallar.
+- `RequiredMod` no respeta mayúsculas: aparece `W40K` y `W40k`.
+- Hay líneas de comentario con `;;`.
+- `W40k.module` tiene `Playable = 0` y su `RequiredMod.1` está comentado.
+
+**Mod de ejemplo: Dawn of War: 3rd Generation**
+- Son dos módulos: `DOW3G_Data_DC.module` (jugable) requiere `DOW3G_Assets.module` (`Playable = 0`), y ambos requieren `DXP2` y `W40K`. **Un mod puede depender de otro mod**, así que el indexador tiene que resolver la cadena completa de forma recursiva.
+- Todo va en carpetas sueltas, sin SGA propio.
+- Es un mod grande: cuatro razas nuevas, 1622 RGD de armas, cerca de 100 MB solo en `DOW3G_Assets`. El listado recursivo de `DOW3G_Assets` supera las 2000 entradas. El indexador tiene que ser rápido y no puede cargar todo en memoria de una vez.
+- En `attrib` hay: `abilities`, `addons`, `ebps`, `formations`, `modifiers`, `racebps`, `research`, `sbps`, `tables`, `tuning`, `type_abilityactivation`, `type_armour`, `type_modifierapplicationtype`, `type_modifierusagetype`, `type_transportable` y `weapon`.
+- En `weapon` solo hay `.rgd`, sin `.lua` al lado. En otras carpetas sí hay `.lua`. **No asumir que existe la fuente Lua de un RGD.**
+- Hay archivos `.ai` (IA de escaramuza), `.scar`, `.nis`, `.ter`, `.sgb`, `.events`, `.whm`, `.whe`, `.rsh`, `.sgm`, `.fda`, `.rat` y muchos `.dds` y `.tga`.
+
+**UCS** (comprobado en `DOW3G_Assets\Locale\English\DOW3G.ucs`)
+- Ubicación: `<ModFolder>\Locale\<Idioma>\*.ucs`, fuera de `Data`. Este mod trae cinco `.ucs`, entre ellos su propia copia de `W40k.ucs`.
+- UTF-16 con BOM, líneas terminadas en CRLF, formato `ID<tab>texto`. **[confirmado]**
+- Este archivo tiene 4480 entradas, IDs entre 3.900.080 y 19.003.304 y ningún duplicado interno.
+
+**RGD** (comprobado con `weapon\chaos_bolter.rgd`). **Esto corrige la sección 5:**
+- Empieza con `Relic Chunky\r\n\x1a\0` y sigue con los campos de versión del chunky. Luego hay un chunk `DATAAEGD` de **versión 1** con descriptor vacío, CRC32 y largo de datos.
+- **El hash está confirmado:** es `lookup2` de Bob Jenkins con valor inicial 0, aplicado al nombre en minúsculas. Coinciden `ui_info`, `area_effect`, `reload_time`, `min_range`, `max_range`, `accuracy`, `cost` y `fire_cost`.
+- **Los códigos de tipo en Dark Crusade son distintos a los de la tabla de la sección 5:** `0` = float de 32 bits, `2` = booleano (1 byte), `3` = texto ASCII terminado en cero, `100` = tabla. Faltan por observar el entero, el texto UTF-16 y la tabla con claves numéricas (posiblemente `1`, `4` y `101`). **[verificar]**
+- Las claves aparecen ordenadas por hash ascendente.
+- Los floats van alineados a 4 bytes, pero los booleanos y los textos no. Hay que confirmar la regla exacta con la prueba de ida y vuelta.
+- En este RGD no aparece la clave `$REF` en el nivel superior. Los RGD podrían guardar los valores ya resueltos y dejar la herencia solo en los `.lua`. Esto afecta al visor de herencia. **[verificar con más archivos]**
+
+---
+
 ## 1. Principios contra el sobreajuste
 
 1. **No asumir una sola instalación.** Hay al menos tres variantes (ver sección 2). Hay que detectar cuál es y, si no se puede, preguntarle al usuario la ruta.
@@ -111,7 +153,8 @@ Causas de fallo que **no** aparecen bien explicadas en el log y que el intérpre
 - Es un chunky con uno o más chunks `DATAAEGD`. Cada chunk trae un descriptor de texto, un CRC32 de los datos, el largo de los datos y los datos. En la versión 3 de chunky hay dos campos desconocidos adicionales. **[confirmado]**
 - Tabla binaria: un `uint32` con la cantidad de claves y luego descriptores de 12 bytes (hash, tipo, offset), seguidos de la sección de datos. Las tablas anidadas tienen la misma estructura. **[confirmado]**
 - Tipos: `0x00` sin dato, `0x01` booleano (1 byte), `0x02` float de 32 bits, `0x03` entero sin signo de 32 bits, `0x04` texto ASCII terminado en cero, `0x05` texto UTF-16 LE terminado en cero, `0x06` tabla, `0x65` tabla con claves numéricas. Los valores se alinean a su tamaño natural. **[confirmado]**
-- **Los nombres de las claves no se guardan, solo un hash** (hash "lookup" de Bob Jenkins). La variante exacta, el valor inicial y si distingue mayúsculas hay que confirmarlos: calcular el hash de nombres conocidos (`GameData`, `combat_ext`, `max_damage`) y compararlo con hashes reales. **[verificar detalles]**
+- **Los nombres de las claves no se guardan, solo un hash** (`lookup2` de Bob Jenkins, valor inicial 0, nombre en minúsculas; ver sección 0). **[confirmado]**
+- **Atención:** la tabla de tipos de abajo viene de documentación general de Mod Studio. En Dark Crusade los códigos observados son otros (ver sección 0). Usar los de la sección 0.
 - Diccionario de nombres (formato `RGD_DIC`): primera línea `#RGD_DIC`, entradas `0xHEX=nombre`, `#` para comentarios. Es la forma estándar en la comunidad. Los hashes sin nombre se muestran como `0xHHHHHHHH`. **[confirmado]**
 - Herencia: los RGD guardan una referencia al archivo padre, que en el Lua equivalente se ve como `GameData = Inherit("...")`. Las extensiones se declaran con `Reference("...")`. **[confirmado]**
 - Documentación: `docs/rgd-game-data-format.md`, `docs/relic-chunky-format.md` y `docs/hash-algorithms.md` en el repositorio `jbelford/CorsixsModStudio` en GitHub. Leer la documentación, no copiar el código fuente.
@@ -163,7 +206,7 @@ Causas de fallo que **no** aparecen bien explicadas en el log y que el intérpre
 | `jbelford/CorsixsModStudio` (docs de formatos) | No indicada en las páginas consultadas | Leer la documentación. Revisar la licencia antes de usar cualquier otra cosa |
 | open-compote (`SGA-V2.md`) | No revisada | Leer la documentación |
 
-**Decisión pendiente para el usuario:** si Dawn Tool dependiera de una biblioteca GPL-3.0 (por ejemplo, `relic-tool-sga-v2`), el programa distribuido también tendría que ser GPL-3.0. La regla actual es código propio, así que **no se agregan como dependencias**. Sí se pueden instalar en la PC de desarrollo para comparar resultados en pruebas, sin incluirlas en el repositorio ni en el ejecutable.
+**Decisión (2026-11-28):** Dawn Tool es GPL-3.0-or-later y de uso personal. Se pueden usar como dependencias las bibliotecas GPL-3.0 de MAK-Relic-Tool (SGA v2, chunky, UCS) y adaptar código GPL-3.0 indicando su origen. MAK-Relic-Tool no cubre RGD ni la decodificación de WHM, así que esas partes se escriben igual. Antes de depender de una biblioteca, comprobar con los archivos reales de Dark Crusade que funcione (por ejemplo, abrir `DXP2Data.sga` completo).
 
 ---
 

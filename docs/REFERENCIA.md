@@ -42,6 +42,27 @@ Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of 
 - UTF-16 con BOM, líneas terminadas en CRLF, formato `ID<tab>texto`. **[confirmado]**
 - Este archivo tiene 4480 entradas, IDs entre 3.900.080 y 19.003.304 y ningún duplicado interno.
 
+**Idioma y `%LOCALE%`** (comprobado)
+- `Regions.ini` en la raíz del juego define el idioma: `[global] lang = spanish` y, en `[mods]`, `w40k = spanish` y `wxp = spanish`. Con eso `%LOCALE%` se resuelve como `spanish`, y el juego busca `Locale\spanish\...`. El idioma puede definirse por mod.
+- `Local.ini` guarda la configuración del jugador. `currentmoddc` indica el último mod abierto (aquí `dow3g_data_dc`).
+- Steam abre primero `GraphicsConfig.exe -rungamedc`, que deja su propio `GraphicsConfig.log`, y después el juego.
+
+**`warnings.log` real** (comprobado: una partida de escaramuza con 3rd Generation, 6520 líneas)
+- Está en la raíz del juego y se **sobrescribe** en cada ejecución. El intérprete debe guardar una copia con fecha antes de que se pierda. `Logfiles` sigue vacío. Hay además un `dlltie.log` vacío.
+- Formato de línea: `HH:MM:SS.cc` seguido de **tres espacios** y el mensaje. Una línea sin hora al final: `Application closed without errors`, que indica un cierre normal.
+- Categorías observadas: `LOCALIZER`, `GAME`, `MOD`, `SPOOGE`, `SPDx9`, `FE`, `Skirmish`, `GFx`, `FILESYSTEM`, `MATHBOX`, `SIM`, `APP`, `Lobby` y líneas sin categoría. El separador varía: casi siempre ` -- `, a veces ` - `.
+- Al cambiar de mod, el juego se reinicia dentro de la misma sesión (`GAME -- Restarting with mod '...'`), así que un log puede tener varios bloques `MOD -- Initializing Mod <nombre>, <versión>` / `MOD -- Shutting down Mod '<nombre>'...`. **El intérprete tiene que separar el log por bloques de mod.**
+- **Ruido normal** (aparece también sin mod; no son errores):
+  - `MOD -- Warning: Failed to open folder '...'` para carpetas opcionales del `.module` que no existen (`Data_Shared_Textures\Full`, `Data_Sound\Full`, `Data_Music`, `Data_Whm\High`, `Locale\spanish\Data`).
+  - `MOD -- Warning: Failed to load archive 'W40k\W40kDataGOTY.sga'` en la versión de Steam.
+  - `GAME -- Warning: Failed to map folder 'Engine\Locale\spanish\Data'` y su línea `FILESYSTEM -- filepath failure`.
+- `ArchiveFile.1 =` vacío produce `MOD -- Warning: Failed to load archive 'DOW3G_Data_DC\.sga'`. Es inofensivo; se puede sugerir borrar esa línea del `.module`.
+- **Problema real encontrado:** 6365 líneas `LOCALIZER -- Requested string ID '<id>' does not fit in a valid key range!` con 3238 IDs distintos, y 2914 de ellos están en `DOW3G_Assets\Locale\English\DOW3G.ucs`. **Causa:** el juego está en español (`Regions.ini`) y el mod solo trae `Locale\English`, así que sus `.ucs` no se cargan y sus textos no aparecen. **Acciones posibles:** copiar `Locale\English` a `Locale\Spanish` dentro del mod, o cambiar `lang` en `Regions.ini` a `english`. Es el tipo de diagnóstico que debe dar el intérprete: cruzar el log con el idioma activo y con los `.ucs` del mod.
+- `LOCALIZER -- Requested string ID '<id>' does not exist!` (8 casos, IDs como 585400 o 12008): IDs que nadie define. Hay que buscar qué archivo los usa.
+- Error de la IA del mod: `info is null:false bad ability name: chaos_forced_labor`. La IA pide una habilidad con ese nombre. Hay que comprobar si existe en `attrib\abilities` y qué `.ai` la nombra.
+- Tiempos útiles para detectar cuelgues: `GAME -- Preloading all models...` tardó unos 19 s e `Initializing SCAR (Post SIM)` unos 50 s con este mod.
+- El encabezado muestra `OS NT 6.2, 2048MB Physical Memory` aunque el equipo tiene 16 GB (`GAME -- Available memory: 16307MB RAM`). La primera línea no sirve para diagnosticar memoria.
+
 **RGD** (comprobado con `weapon\chaos_bolter.rgd`). **Esto corrige la sección 5:**
 - Empieza con `Relic Chunky\r\n\x1a\0` y sigue con los campos de versión del chunky. Luego hay un chunk `DATAAEGD` de **versión 1** con descriptor vacío, CRC32 y largo de datos.
 - **El hash está confirmado:** es `lookup2` de Bob Jenkins con valor inicial 0, aplicado al nombre en minúsculas. Coinciden `ui_info`, `area_effect`, `reload_time`, `min_range`, `max_range`, `accuracy`, `cost` y `fire_cost`.

@@ -17,6 +17,7 @@ import os
 import secrets
 import shutil
 import stat
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -307,6 +308,7 @@ class ChangePlan:
             id=id_, description=self.description, root=self.root,
             created=datetime.now().astimezone().isoformat(timespec="seconds"),
             status=ESTADO_EN_CURSO, backup_dir=bdir, files=files, created_dirs=[],
+            created_ns=time.time_ns(),
         )
 
         hechos: list[tuple[_Change, ChangeKind]] = []   # cambios ya escritos en el mod
@@ -402,6 +404,9 @@ class Transaction:
     backup_dir: Path
     files: list[TransactionFile] = field(default_factory=list)
     created_dirs: list[str] = field(default_factory=list)
+    created_ns: int = 0
+    """Sello en nanosegundos para ordenar: dos transacciones del mismo segundo
+    tienen ids que solo difieren en el sufijo al azar."""
 
     def _save(self) -> None:
         _write_manifest(self.backup_dir, {
@@ -416,6 +421,7 @@ class Transaction:
                 for f in self.files
             ],
             "created_dirs": self.created_dirs,
+            "created_ns": self.created_ns,
         })
 
     def _path(self, rel: str) -> Path:
@@ -511,6 +517,7 @@ def _from_manifest(directory: Path) -> Transaction:
                                    after_sha256=f.get("after_sha256"))
                    for f in d["files"]],
             created_dirs=[str(x) for x in d.get("created_dirs", [])],
+            created_ns=int(d.get("created_ns", 0)),
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise TransactionError(f"No se pudo leer el manifiesto {ruta}: {e}") from e
@@ -528,7 +535,7 @@ def list_transactions(backup_root: Path | None = None) -> list[Transaction]:
                 res.append(_from_manifest(d))
             except TransactionError:
                 continue
-    res.sort(key=lambda t: t.id, reverse=True)
+    res.sort(key=lambda t: (t.created_ns, t.id), reverse=True)
     return res
 
 

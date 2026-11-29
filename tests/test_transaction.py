@@ -170,6 +170,16 @@ def test_manifiesto_y_listado(mod, backups):
     assert cargada.root == mod and len(cargada.files) == 5
 
 
+def test_listado_ordenado_en_el_mismo_segundo(mod, backups):
+    # Los ids solo tienen resolución de segundos: el orden no puede depender del sufijo al azar.
+    ids = []
+    for n in range(8):
+        p = ChangePlan(mod, f"cambio {n}")
+        p.write("Data/texto.lua", f"version {n}\n".encode())
+        ids.append(p.apply(backup_root=backups).id)
+    assert [t.id for t in list_transactions(backup_root=backups)] == ids[::-1]
+
+
 def test_conflicto_al_deshacer(mod, backups):
     t = plan_completo(mod).apply(backup_root=backups)
     (mod / "Data" / "texto.lua").write_bytes(b"lo cambio el usuario a mano\n")

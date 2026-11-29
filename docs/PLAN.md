@@ -52,7 +52,9 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 - `$REF`: el árbol de «Archivos» muestra la plantilla de cada tabla, y «De dónde sale cada valor» agrega la columna «Plantilla ($REF)».
 - Falta: la herencia Lua (`Inherit(...)`) cuando el mod traiga los `.lua`.
 
-**Etapa 3 (2026-11-29), revisor de texturas (2a) hecho:** la pestaña «Texturas» revisa todos los modelos `.whm` (las texturas externas de `RSGM/SSHR` y las incrustadas de `RSGM/TXTR`). Dice qué falta, si existe con otra extensión y qué archivos parecidos hay, con su causa y qué hacer. En «Archivos», al elegir un `.whm` se ven sus texturas. Falta el visor 3D (2b).
+**Etapa 3 (2026-11-29), revisor de texturas (2a) hecho:** la pestaña «Texturas» revisa todos los modelos `.whm` (las texturas externas de `RSGM/SSHR` y las incrustadas de `RSGM/TXTR`). Dice qué falta, si existe con otra extensión y qué archivos parecidos hay, con su causa y qué hacer. En «Archivos», al elegir un `.whm` se ven sus texturas.
+
+**Visor 3D (2b) hecho (2026-11-29):** el botón «Ver en 3D» de «Archivos» abre el modelo con sus texturas, en OpenGL de función fija con PyOpenGL. Se rota arrastrando y se acerca con la rueda. Cada pieza se puede ocultar, y las piezas sin textura se ven con cuadros magenta y un aviso de qué `.rsh` falta. La pestaña «UV» muestra la textura de la pieza elegida con sus triángulos encima. Lee las texturas incrustadas en el `.whm` y las `.rsh` del índice (DXT1, DXT3, DXT5 y sin comprimir). Sin animaciones. Pendiente: color de equipo (`.wtp`) y texturas `.rtx`.
 
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).

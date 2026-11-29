@@ -292,6 +292,10 @@ class MainWindow(QMainWindow):
         self.btn_origen.setEnabled(False)
         self.btn_origen.clicked.connect(self._origenes)
         fila.addWidget(self.btn_origen)
+        self.btn_3d = QPushButton("Ver en 3D")
+        self.btn_3d.setEnabled(False)
+        self.btn_3d.clicked.connect(self._ver_3d)
+        fila.addWidget(self.btn_3d)
         dv.addLayout(fila)
         self.tbl_versiones = QTableWidget(0, 4)
         self.tbl_versiones.setHorizontalHeaderLabels(["", "Origen", "Tamaño", "Ruta original"])
@@ -328,6 +332,7 @@ class MainWindow(QMainWindow):
         n = len(versiones)
         self._ruta_actual = path
         self.btn_origen.setEnabled(path.endswith(".rgd") and n > 1)
+        self.btn_3d.setEnabled(path.endswith(".whm"))
         self.lbl_archivo.setText(f"<b>{path}</b>" + (f" — {n} versiones; gana la primera" if n > 1 else ""))
         self.tbl_versiones.setRowCount(n)
         for row, e in enumerate(versiones):
@@ -376,6 +381,22 @@ class MainWindow(QMainWindow):
             show_origins(self, self, self._ruta_actual)
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", f"No se pudieron comparar las versiones: {e}")
+
+    def _ver_3d(self) -> None:
+        try:
+            from dawn_tool.art.model import load_model
+            from dawn_tool.gui.viewer import ViewerDialog
+        except ImportError as e:
+            QMessageBox.warning(self, "Dawn Tool", f"Falta una biblioteca para el visor ({e}). "
+                                                   "Instala el extra: pip install -e \".[gui]\"")
+            return
+        path, idx = self._ruta_actual, self.index
+
+        def abrir(model) -> None:
+            self._visor = ViewerDialog(model, self)
+            self._visor.show()
+
+        self._correr(lambda _p: load_model(idx, path), abrir, f"Cargando {path}…")
 
     def ir_a(self, path: str) -> None:
         self.tabs.setCurrentIndex(1)

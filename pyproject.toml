@@ -26,6 +26,9 @@ dev = [
 [project.scripts]
 dawn-tool = "dawn_tool.cli:main"
 
+[project.gui-scripts]
+dawn-tool-gui = "dawn_tool.gui.app:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

@@ -1,0 +1,418 @@
+"""Ventana principal de Dawn Tool (etapa 1: resumen del mod, archivos y búsqueda)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QSortFilterProxyModel, QStringListModel, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressBar,
+    QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
+)
+
+from dawn_tool import __version__, config
+from dawn_tool.formats.rgd import RgdFile, RgdTable, RgdType
+from dawn_tool.formats.rgd_dict import RgdDictionary
+from dawn_tool.gui.worker import Task, start
+from dawn_tool.index.dictionary import build_dictionary
+from dawn_tool.index.indexer import Index
+from dawn_tool.index.resolver import list_modules, resolve
+from dawn_tool.search import Query, search
+
+_SEV_COLOR = {"error": QColor("#c62828"), "aviso": QColor("#ef6c00"), "info": QColor("#546e7a")}
+_TYPE_NAME = {RgdType.FLOAT: "número", RgdType.INT: "entero", RgdType.BOOL: "sí/no",
+              RgdType.STRING: "texto", RgdType.WSTRING: "texto UTF-16", RgdType.TABLE: "tabla"}
+
+
+def _ro(text: object) -> QTableWidgetItem:
+    it = QTableWidgetItem("" if text is None else str(text))
+    it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    return it
+
+
+def _fmt(v: object) -> str:
+    if isinstance(v, float):
+        return f"{v:.6g}"
+    if isinstance(v, bool):
+        return "sí" if v else "no"
+    return str(v)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle(f"Dawn Tool {__version__} — Dark Crusade")
+        self.resize(1280, 800)
+        self.cfg = config.load()
+        self.index: Index | None = None
+        self.dic: RgdDictionary | None = None
+        self._tasks: list[Task] = []
+
+        central = QWidget()
+        lay = QVBoxLayout(central)
+        lay.addLayout(self._barra())
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._tab_resumen(), "Resumen")
+        self.tabs.addTab(self._tab_archivos(), "Archivos")
+        self.tabs.addTab(self._tab_buscar(), "Buscar")
+        lay.addWidget(self.tabs)
+        self.setCentralWidget(central)
+
+        self.progress = QProgressBar()
+        self.progress.setMaximumWidth(260)
+        self.progress.hide()
+        self.statusBar().addPermanentWidget(self.progress)
+        self._cargar_mods()
+        self._habilitar(False)
+
+    # ------------------------------------------------------------ barra superior
+
+    def _barra(self) -> QHBoxLayout:
+        h = QHBoxLayout()
+        h.addWidget(QLabel("Juego:"))
+        self.lbl_juego = QLabel()
+        self.lbl_juego.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        h.addWidget(self.lbl_juego, 1)
+        b = QPushButton("Cambiar…")
+        b.clicked.connect(self._elegir_juego)
+        h.addWidget(b)
+        h.addSpacing(16)
+        h.addWidget(QLabel("Mod:"))
+        self.cmb_mod = QComboBox()
+        self.cmb_mod.setMinimumWidth(280)
+        h.addWidget(self.cmb_mod)
+        self.btn_abrir = QPushButton("Abrir mod")
+        self.btn_abrir.clicked.connect(self._abrir)
+        h.addWidget(self.btn_abrir)
+        return h
+
+    def _cargar_mods(self) -> None:
+        g = self.cfg.game_dir
+        if g is None or not config.is_game_dir(g):
+            sug = config.detect_game_dirs()
+            self.lbl_juego.setText("(sin elegir)" + (f" — detectado: {sug[0]}" if sug else ""))
+            self.cmb_mod.clear()
+            self.btn_abrir.setEnabled(False)
+            return
+        self.lbl_juego.setText(str(g))
+        self.cmb_mod.clear()
+        for m in list_modules(g):
+            if m.playable is False:
+                continue
+            ui = m.ui_name or ""
+            texto = m.name if not ui or ui.startswith("$") else f"{m.name} — {ui}"
+            self.cmb_mod.addItem(texto, m.name)
+        if self.cfg.mod:
+            i = self.cmb_mod.findData(self.cfg.mod, flags=Qt.MatchFlag.MatchFixedString)
+            if i >= 0:
+                self.cmb_mod.setCurrentIndex(i)
+        self.btn_abrir.setEnabled(self.cmb_mod.count() > 0)
+
+    def _elegir_juego(self) -> None:
+        inicio = str(self.cfg.game_dir or (config.detect_game_dirs() or [Path.home()])[0])
+        d = QFileDialog.getExistingDirectory(self, "Carpeta de Dark Crusade", inicio)
+        if not d:
+            return
+        p = Path(d)
+        if not config.is_game_dir(p):
+            QMessageBox.warning(self, "Dawn Tool", f"{p} no parece una instalación de Dark Crusade "
+                                                   f"(falta {config.GAME_EXE} o DXP2.module).")
+            return
+        self.cfg.game_dir = p
+        config.save(self.cfg)
+        self._cargar_mods()
+
+    # --------------------------------------------------------------- abrir mod
+
+    def _abrir(self) -> None:
+        mod = self.cmb_mod.currentData()
+        g = self.cfg.game_dir
+        if not mod or g is None:
+            return
+        self.cfg.mod = mod
+        config.save(self.cfg)
+        if self.index:
+            self.index.close()
+            self.index = None
+        self._habilitar(False)
+        self.btn_abrir.setEnabled(False)
+
+        def trabajo(progress):
+            r = resolve(g, mod)
+            idx = Index.build(r, progress=progress)
+            progress("diccionario de nombres", 0, 0)
+            return idx, build_dictionary(idx)
+
+        self._correr(trabajo, self._abierto, f"Abriendo {mod}…")
+
+    def _abierto(self, res) -> None:
+        self.index, self.dic = res
+        self.btn_abrir.setEnabled(True)
+        self._habilitar(True)
+        self._llenar_resumen()
+        self._llenar_archivos()
+        st = self.index.stats()
+        self.statusBar().showMessage(f"{self.index.resolved.name}: {st['rutas']} archivos, "
+                                     f"{st['pisadas']} pisados por otro ({st['segundos']} s).")
+
+    def _habilitar(self, on: bool) -> None:
+        for i in (1, 2):
+            self.tabs.setTabEnabled(i, on)
+
+    def _correr(self, fn, ok, mensaje: str) -> None:
+        self.statusBar().showMessage(mensaje)
+        self.progress.setRange(0, 0)
+        self.progress.show()
+        t = Task(fn)
+
+        def prog(texto: str, a: int, b: int) -> None:
+            self.progress.setRange(0, b)
+            self.progress.setValue(a)
+            self.statusBar().showMessage(f"{mensaje} {texto}")
+
+        def fin(res) -> None:
+            self.progress.hide()
+            self._tasks.remove(t)
+            ok(res)
+
+        def error(msg: str, traza: str) -> None:
+            self.progress.hide()
+            self._tasks.remove(t)
+            self.btn_abrir.setEnabled(True)
+            self.statusBar().showMessage("Error")
+            box = QMessageBox(QMessageBox.Icon.Critical, "Dawn Tool", msg, parent=self)
+            box.setDetailedText(traza)
+            box.exec()
+
+        t.signals.progress.connect(prog)
+        t.signals.done.connect(fin)
+        t.signals.failed.connect(error)
+        self._tasks.append(t)
+        start(t)
+
+    # ------------------------------------------------------------------ resumen
+
+    def _tab_resumen(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        self.lbl_cadena = QLabel("Elige la carpeta del juego y un mod, y pulsa «Abrir mod».")
+        self.lbl_cadena.setWordWrap(True)
+        v.addWidget(self.lbl_cadena)
+        v.addWidget(QLabel("<b>Problemas encontrados</b>"))
+        self.lst_problemas = QListWidget()
+        self.lst_problemas.setWordWrap(True)
+        v.addWidget(self.lst_problemas, 1)
+        v.addWidget(QLabel("<b>Orígenes de archivos</b> (el primero que tiene un archivo es el que gana)"))
+        self.tbl_origenes = QTableWidget(0, 5)
+        self.tbl_origenes.setHorizontalHeaderLabels(["#", "Módulo", "Clave", "Archivos", "Ruta"])
+        self.tbl_origenes.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.tbl_origenes.verticalHeader().hide()
+        v.addWidget(self.tbl_origenes, 2)
+        return w
+
+    def _llenar_resumen(self) -> None:
+        idx = self.index
+        r = idx.resolved
+        variables = ", ".join(f"{k} = {v}" for k, v in r.variables.items())
+        aviso = "" if r.priority_verified else (
+            "<br><i>El orden entre carpetas sueltas y archivos .sga no está comprobado en el juego: "
+            "en «Archivos» se muestran todas las versiones de cada archivo.</i>")
+        self.lbl_cadena.setText(f"<b>{r.name}</b>: {' → '.join(m.name for m in r.modules)}<br>"
+                                f"Idioma: {r.language} · {variables}{aviso}")
+        self.lst_problemas.clear()
+        if not r.issues:
+            self.lst_problemas.addItem("No se encontraron problemas en los .module.")
+        for i in sorted(r.issues, key=lambda x: {"error": 0, "aviso": 1}.get(x.severity, 2)):
+            it = QListWidgetItem(f"[{i.severity}] {i.message}")
+            it.setForeground(_SEV_COLOR.get(i.severity, QColor("black")))
+            self.lst_problemas.addItem(it)
+        for si in idx.sources:
+            if si.error:
+                it = QListWidgetItem(f"[error] No se pudo leer {si.spec.path}: {si.error}")
+                it.setForeground(_SEV_COLOR["error"])
+                self.lst_problemas.addItem(it)
+        t = self.tbl_origenes
+        t.setRowCount(len(idx.sources))
+        for row, si in enumerate(idx.sources):
+            estado = str(si.count) if si.spec.exists else "no existe"
+            for col, val in enumerate([si.rank + 1, si.spec.module, si.spec.key, estado, si.spec.path]):
+                item = _ro(val)
+                if not si.spec.exists:
+                    item.setForeground(QColor("#9e9e9e"))
+                t.setItem(row, col, item)
+        t.resizeColumnsToContents()
+
+    # ----------------------------------------------------------------- archivos
+
+    def _tab_archivos(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        self.txt_filtro = QLineEdit()
+        self.txt_filtro.setPlaceholderText("Filtrar rutas (por ejemplo attrib/weapon/chaos o *.rgd)")
+        v.addWidget(self.txt_filtro)
+        split = QSplitter()
+        self.model_rutas = QStringListModel()
+        self.proxy_rutas = QSortFilterProxyModel()
+        self.proxy_rutas.setSourceModel(self.model_rutas)
+        self.proxy_rutas.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.txt_filtro.textChanged.connect(self._filtrar)
+        self.lst_rutas = QListView()
+        self.lst_rutas.setModel(self.proxy_rutas)
+        self.lst_rutas.setUniformItemSizes(True)
+        self.lst_rutas.selectionModel().currentChanged.connect(lambda cur, _prev: self._mostrar(cur.data()))
+        split.addWidget(self.lst_rutas)
+
+        der = QWidget()
+        dv = QVBoxLayout(der)
+        self.lbl_archivo = QLabel()
+        self.lbl_archivo.setWordWrap(True)
+        dv.addWidget(self.lbl_archivo)
+        self.tbl_versiones = QTableWidget(0, 4)
+        self.tbl_versiones.setHorizontalHeaderLabels(["", "Origen", "Tamaño", "Ruta original"])
+        self.tbl_versiones.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.tbl_versiones.verticalHeader().hide()
+        self.tbl_versiones.setMaximumHeight(160)
+        dv.addWidget(self.tbl_versiones)
+        self.tree_rgd = QTreeWidget()
+        self.tree_rgd.setHeaderLabels(["Campo", "Valor", "Tipo"])
+        self.tree_rgd.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        dv.addWidget(self.tree_rgd, 1)
+        split.addWidget(der)
+        split.setSizes([450, 800])
+        v.addWidget(split, 1)
+        return w
+
+    def _llenar_archivos(self) -> None:
+        self.model_rutas.setStringList(list(self.index.paths()))
+        self._filtrar(self.txt_filtro.text())
+
+    def _filtrar(self, texto: str) -> None:
+        t = texto.strip().replace("\\", "/")
+        if any(c in t for c in "*?["):
+            self.proxy_rutas.setFilterWildcard(t)
+        else:
+            self.proxy_rutas.setFilterFixedString(t)
+
+    def _mostrar(self, path: str | None) -> None:
+        self.tree_rgd.clear()
+        self.tbl_versiones.setRowCount(0)
+        if not path or not self.index:
+            return
+        versiones = self.index.versions(path)
+        n = len(versiones)
+        self.lbl_archivo.setText(f"<b>{path}</b>" + (f" — {n} versiones; gana la primera" if n > 1 else ""))
+        self.tbl_versiones.setRowCount(n)
+        for row, e in enumerate(versiones):
+            for col, val in enumerate(["gana" if row == 0 else "", e.source.label, f"{e.size:,} B", e.original]):
+                self.tbl_versiones.setItem(row, col, _ro(val))
+        self.tbl_versiones.resizeColumnsToContents()
+        if path.endswith(".rgd"):
+            try:
+                rgd = RgdFile.parse(versiones[0].read(), source=path)
+            except Exception as ex:
+                QTreeWidgetItem(self.tree_rgd, ["No se pudo leer el RGD", str(ex), ""])
+                return
+            self._arbol(self.tree_rgd.invisibleRootItem(), rgd.root)
+            self.tree_rgd.expandToDepth(0)
+            for i in rgd.issues:
+                QTreeWidgetItem(self.tree_rgd, ["Aviso", i, ""])
+
+    def _arbol(self, parent, tabla: RgdTable) -> None:
+        dic = self.dic
+        filas = sorted(tabla.items(), key=lambda x: (x[1] == RgdType.TABLE, dic.label(x[0]) if dic else x[0]))
+        for h, t, v in filas:
+            nombre = dic.label(h) if dic else f"0x{h:08x}"
+            if isinstance(v, RgdTable):
+                ref = v.ref
+                it = QTreeWidgetItem(parent, [nombre, f"← {ref}" if ref else "", _TYPE_NAME.get(t, str(t))])
+                self._arbol(it, v)
+            else:
+                QTreeWidgetItem(parent, [nombre, _fmt(v), _TYPE_NAME.get(t, f"tipo {t}")])
+
+    def ir_a(self, path: str) -> None:
+        self.tabs.setCurrentIndex(1)
+        self.txt_filtro.setText(path)
+        idx = self.proxy_rutas.index(0, 0)
+        if idx.isValid():
+            self.lst_rutas.setCurrentIndex(idx)
+
+    # ------------------------------------------------------------------- buscar
+
+    def _tab_buscar(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        h = QHBoxLayout()
+        self.txt_buscar = QLineEdit()
+        self.txt_buscar.setPlaceholderText("Texto, nombre de campo, ruta o número. "
+                                           "Ejemplo: weapon\\chaos_bolter para ver qué unidades usan esa arma")
+        self.txt_buscar.returnPressed.connect(self._buscar)
+        h.addWidget(self.txt_buscar, 1)
+        self.txt_carpeta = QLineEdit()
+        self.txt_carpeta.setPlaceholderText("Carpeta (opcional): attrib/ebps")
+        self.txt_carpeta.setMaximumWidth(260)
+        h.addWidget(self.txt_carpeta)
+        self.btn_buscar = QPushButton("Buscar")
+        self.btn_buscar.clicked.connect(self._buscar)
+        h.addWidget(self.btn_buscar)
+        v.addLayout(h)
+        h2 = QHBoxLayout()
+        self.chk_numero = QCheckBox("Es un número")
+        self.chk_rutas = QCheckBox("Rutas")
+        self.chk_campos = QCheckBox("Nombres de campo")
+        self.chk_valores = QCheckBox("Valores de RGD")
+        self.chk_textos = QCheckBox("Textos (.lua, .ai, .scar)")
+        for c in (self.chk_numero, self.chk_rutas, self.chk_campos, self.chk_valores, self.chk_textos):
+            c.setChecked(c is not self.chk_numero)
+            h2.addWidget(c)
+        h2.addStretch(1)
+        v.addLayout(h2)
+        self.tbl_res = QTableWidget(0, 4)
+        self.tbl_res.setHorizontalHeaderLabels(["Archivo", "Dónde", "Campo o línea", "Valor"])
+        self.tbl_res.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.tbl_res.verticalHeader().hide()
+        self.tbl_res.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tbl_res.cellDoubleClicked.connect(lambda r, _c: self.ir_a(self.tbl_res.item(r, 0).text()))
+        v.addWidget(self.tbl_res, 1)
+        self.lbl_res = QLabel("Doble clic en un resultado para ver el archivo.")
+        v.addWidget(self.lbl_res)
+        return w
+
+    def _buscar(self) -> None:
+        if not self.index or not self.txt_buscar.text().strip():
+            return
+        q = Query(self.txt_buscar.text(), number=self.chk_numero.isChecked(), paths=self.chk_rutas.isChecked(),
+                  fields=self.chk_campos.isChecked(), values=self.chk_valores.isChecked(),
+                  texts=self.chk_textos.isChecked(), folder=self.txt_carpeta.text())
+        if q.number:
+            try:
+                float(q.text.replace(",", "."))
+            except ValueError:
+                QMessageBox.warning(self, "Dawn Tool", f"«{q.text}» no es un número.")
+                return
+        idx, dic = self.index, self.dic
+        self.btn_buscar.setEnabled(False)
+        self._correr(lambda p: search(idx, q, dic, progress=lambda a, b: p("", a, b)),
+                     self._resultados, "Buscando…")
+
+    def _resultados(self, res) -> None:
+        self.btn_buscar.setEnabled(True)
+        t = self.tbl_res
+        t.setRowCount(len(res.hits))
+        for row, h in enumerate(res.hits):
+            for col, val in enumerate([h.path, h.kind, h.field, "" if h.value is None else _fmt(h.value)]):
+                t.setItem(row, col, _ro(val))
+        t.resizeColumnToContents(0)
+        t.resizeColumnToContents(2)
+        extra = "; se cortó en el límite" if res.truncated else ""
+        err = f"; {len(res.errors)} archivos no se pudieron leer" if res.errors else ""
+        self.lbl_res.setText(f"{len(res.hits)} resultados en {res.files_scanned} archivos "
+                             f"({res.seconds:.1f} s){extra}{err}. Doble clic para ver el archivo.")
+        self.statusBar().showMessage("Búsqueda terminada.")
+
+    def closeEvent(self, ev) -> None:  # noqa: N802
+        if self.index:
+            self.index.close()
+        super().closeEvent(ev)

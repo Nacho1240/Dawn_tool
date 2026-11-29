@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-gui = ["PySide6>=6.6"]
+gui = ["PySide6>=6.6", "numpy>=1.26", "PyOpenGL>=3.1"]
 dev = [
     "pytest>=8",
     # Solo como referencia en tests locales (ver docs/REFERENCIA.md, sección 7).

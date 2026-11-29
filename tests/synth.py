@@ -182,6 +182,51 @@ def make_sga(
     return pre + body
 
 
+# ============================================================ instalación falsa
+
+
+def make_game(base, *, lang: str = "spanish", detail: int = 2, extra_modules: dict | None = None):
+    """Crea una instalación mínima de Dark Crusade en `base` (un Path).
+
+    W40k y DXP2 con sus .module reales simplificados, un SGA por juego y la
+    carpeta Locale\\Spanish. Devuelve `base`. `extra_modules` mapea nombre →
+    (líneas del .module, {ruta relativa: bytes}) para agregar mods.
+    """
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "darkcrusade.exe").write_bytes(b"MZ")
+    (base / "Regions.ini").write_text(f"[global]\nlang = {lang}\n[mods]\n", encoding="utf-8")
+    (base / "Local.ini").write_text(
+        f"[global]\nmodeldetail={detail}\nsound_quality={detail}\ntexturedetail={detail}\n", encoding="utf-8")
+    juegos = {
+        "W40k": ([("UIName", "$1"), ("Playable", "0"), ("ModFolder", "W40k"),
+                  ("DataFolder.1", "%LOCALE%\\Data"), ("DataFolder.2", "Data"),
+                  ("ArchiveFile.1", "%LOCALE%\\W40kDataLoc"), ("ArchiveFile.2", "W40kData"),
+                  ("ArchiveFile.3", "W40kDataGOTY"),
+                  ("ArchiveFile.4", "W40kData-Whm-%MODEL-LEVEL%")],
+                 {"W40kData.sga": make_sga({"attrib/weapon/bolter.rgd": b"w40k-bolter",
+                                            "attrib/weapon/solo_w40k.rgd": b"w40k",
+                                            "art/ebps/races/chaos/troops/Chaos_Marine.whm": b"whm"}),
+                  "W40kData-Whm-High.sga": make_sga({"art/ebps/x_high.whm": b"high"}),
+                  "Locale/Spanish/W40k.ucs": make_ucs([(1, "Marine")])}),
+        "DXP2": ([("UIName", "$550000"), ("Playable", "1"), ("ModFolder", "DXP2"),
+                  ("DataFolder.1", "%LOCALE%\\Data"), ("DataFolder.2", "Data"),
+                  ("ArchiveFile.1", "DXP2Data"), ("RequiredMod.1", "W40k")],
+                 {"DXP2Data.sga": make_sga({"attrib/weapon/bolter.rgd": b"dxp2-bolter",
+                                            "attrib/weapon/solo_dxp2.rgd": b"dxp2"}),
+                  "Data/attrib/weapon/suelto_dxp2.rgd": b"suelto",
+                  "Locale/Spanish/DXP2.ucs": make_ucs([(2, "Necrón")])}),
+    }
+    juegos.update(extra_modules or {})
+    for name, (keys, files) in juegos.items():
+        (base / f"{name}.module").write_bytes(make_module(keys))
+        folder = dict(keys).get("ModFolder", name)
+        for rel, data in files.items():
+            p = base / folder / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+    return base
+
+
 # ==================================================================== module
 
 

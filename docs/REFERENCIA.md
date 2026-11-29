@@ -32,7 +32,9 @@ Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of 
 **Mod de ejemplo: Dawn of War: 3rd Generation**
 - Son dos módulos: `DOW3G_Data_DC.module` (jugable) requiere `DOW3G_Assets.module` (`Playable = 0`), y ambos requieren `DXP2` y `W40K`. **Un mod puede depender de otro mod**, así que el indexador tiene que resolver la cadena completa de forma recursiva.
 - Todo va en carpetas sueltas, sin SGA propio.
-- Es un mod grande: cuatro razas nuevas, 1622 RGD de armas, cerca de 100 MB solo en `DOW3G_Assets`. El listado recursivo de `DOW3G_Assets` supera las 2000 entradas. El indexador tiene que ser rápido y no puede cargar todo en memoria de una vez.
+- Es un mod grande: cuatro razas nuevas, 1622 RGD de armas. **Corrección (inventario completo, 2026-11-28):** `DOW3G_Assets` tiene unos **65.000 archivos y unos 12 GB** sueltos (no 100 MB). Los que más pesan son `.wtp` (1172, 3,2 GB), `.tga` (7908, 3,2 GB), `.fda` (19.662, 2,4 GB), `.rsh` (1742, 0,9 GB) y `.whm` (1459, 0,9 GB). Hay además 5316 `.rgd`, 8152 `.lua`, 5587 `.dds`, 5600 `.rat`, 4682 `.con`, 885 `.events`, 779 `.whe`, 673 `.rtx`, 450 `.sgb`, 381 `.teamcolour` y 104 `.scar`. `DOW3G_Data_DC` es chico (unos 450 archivos y 20 MB: 363 `.ai`, 25 `.ter`, 12 `.scar`, 11 `.race`, 10 `.nis`, 3 `.sgb`). **El indexador solo puede guardar metadatos (ruta, tamaño, fecha, origen) y leer contenido bajo demanda.**
+- El mod trae basura de desarrollo mezclada con los datos: `.ds_store`, `.svn-base`, `.bak`, `.rar`, `.zip`, `.psp`, `.pdn`, `.scar_backup`, `.aibackup`, `.log` y archivos sin extensión. El empaquetador debe excluirlos y el indexador debe mostrarlos como "no usados por el juego".
+- Mayúsculas mezcladas en el mismo mod: `DXP2\Data\Scenarios` frente a `DOW3G_Assets\Data\scenarios`, `chaos_Lieutenant.whm` junto a `chaos_lieutenant.whe`, `RequiredMod = W40K` con la carpeta `W40k`. También hay nombres con espacios, corchetes y `&` (`[Red II] Kaladar_icon.tga`, `snow&Ice_01.dds`). **[confirmado]**
 - En `attrib` hay: `abilities`, `addons`, `ebps`, `formations`, `modifiers`, `racebps`, `research`, `sbps`, `tables`, `tuning`, `type_abilityactivation`, `type_armour`, `type_modifierapplicationtype`, `type_modifierusagetype`, `type_transportable` y `weapon`.
 - En `weapon` solo hay `.rgd`, sin `.lua` al lado. En otras carpetas sí hay `.lua`. **No asumir que existe la fuente Lua de un RGD.**
 - Hay archivos `.ai` (IA de escaramuza), `.scar`, `.nis`, `.ter`, `.sgb`, `.events`, `.whm`, `.whe`, `.rsh`, `.sgm`, `.fda`, `.rat` y muchos `.dds` y `.tga`.
@@ -41,6 +43,8 @@ Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of 
 - Ubicación: `<ModFolder>\Locale\<Idioma>\*.ucs`, fuera de `Data`. Este mod trae cinco `.ucs`, entre ellos su propia copia de `W40k.ucs`.
 - UTF-16 con BOM, líneas terminadas en CRLF, formato `ID<tab>texto`. **[confirmado]**
 - Este archivo tiene 4480 entradas, IDs entre 3.900.080 y 19.003.304 y ningún duplicado interno.
+- **Casos que un lector tiene que conservar** (comprobado): 586 textos empiezan o terminan con espacios, 15 líneas tienen tabuladores dentro del texto (por ejemplo `16025005<tab>        BUILDINGS ***<tab> our range ...`) y hay entradas con texto vacío (`16025011<tab>`). No hay CR ni LF sueltos. Regla segura: separar solo en el **primer** tabulador y no recortar nada.
+- El juego base trae sus textos en español sueltos: `DXP2\Locale\Spanish\DXP2.ucs` (9072 entradas) y `W40k\Locale\Spanish\W40k.ucs`. La carpeta es `Spanish` con mayúscula, aunque `Regions.ini` diga `spanish`.
 
 **Idioma y `%LOCALE%`** (comprobado)
 - `Regions.ini` en la raíz del juego define el idioma: `[global] lang = spanish` y, en `[mods]`, `w40k = spanish` y `wxp = spanish`. Con eso `%LOCALE%` se resuelve como `spanish`, y el juego busca `Locale\spanish\...`. El idioma puede definirse por mod.
@@ -69,6 +73,10 @@ Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of 
 - **Los códigos de tipo en Dark Crusade son distintos a los de la tabla de la sección 5:** `0` = float de 32 bits, `2` = booleano (1 byte), `3` = texto ASCII terminado en cero, `100` = tabla. Faltan por observar el entero, el texto UTF-16 y la tabla con claves numéricas (posiblemente `1`, `4` y `101`). **[verificar]**
 - Las claves aparecen ordenadas por hash ascendente.
 - Los floats van alineados a 4 bytes, pero los booleanos y los textos no. Hay que confirmar la regla exacta con la prueba de ida y vuelta.
+- **Chunky en Dark Crusade = versión 1.1** (comprobado en `.rgd`, `.rsh` y `.whm` sueltos y dentro de `DXP2Data.sga`): tras `Relic Chunky\r\n\x1a\0` vienen `01 00 00 00 01 00 00 00`. Encabezado de chunk: tipo (`FOLD`/`DATA`), 4CC, versión, tamaño, largo del nombre y nombre. Sin campos extra (esos son de la versión 3, de Company of Heroes).
+- Estructura real de un `.rsh` (`DOW3G_Assets\Data\art\fx\dehamr.rsh`): `FOLD SHRF` (nombre `Art-FX-dehamr`) → `FOLD TXTR` (`DATA HEAD` 8 B, `FOLD IMAG` → `DATA ATTR` v2 16 B + `DATA DATA` v2 con la imagen) y `FOLD SHDR` (`DATA INFO` 17 B, `DATA CHAN` v3).
+- Estructura real de un `.whm` (`art/fx/arrow_attack_01.whm` dentro de `DXP2Data.sga`): `DATA FBIF` y `FOLD RSGM` v3 con `TXTR` y `SHDR` **incrustados** (el nombre del `TXTR` es la ruta de la textura con guiones), y `FOLD MSGR` → `FOLD MSLC` (`DATA DATA` v2 y `DATA BVOL` v2). Un modelo puede traer su textura adentro en vez de pedir un `.rsh` externo; el revisor de rutas tiene que tenerlo en cuenta.
+- Los nombres de chunk pueden contener rutas con `/` o `\`. Conservar el nombre tal cual.
 - En este RGD no aparece la clave `$REF` en el nivel superior. Los RGD podrían guardar los valores ya resueltos y dejar la herencia solo en los `.lua`. Esto afecta al visor de herencia. **[verificar con más archivos]**
 
 ---
@@ -164,6 +172,8 @@ Causas de fallo que **no** aparecen bien explicadas en el log y que el intérpre
 - Impossible Creatures también marca sus SGA como versión 2, pero los dos formatos **no son compatibles**. Validar con archivos reales de Dark Crusade. **[confirmado]**
 - Estructura general: encabezado, tabla de contenidos (unidades virtuales, carpetas, archivos) y bloque de datos. Los archivos pueden ir comprimidos. **[confirmado]**
 - Documentación: proyecto open-compote, documento de esquema `SGA-V2.md`.
+- **Comprobado con `DXP2\DXP2Data.sga`** (353,6 MB): versión 2.0, nombre interno `DXP2Data`, una sola unidad virtual `data`, 7644 archivos y 1058 MB descomprimidos. Contiene 2350 `.rgd`, 1811 `.lua`, 1734 `.tga`, 1048 `.dds`, 230 `.events`, 131 `.sgb`, 77 `.ai`, 63 `.whm`, 57 `.teamcolour`, 49 `.scar`, 44 `.whe`, 25 `.ter`, 12 `.nis` y 7 `.race`. Tipos de almacenamiento: 0 = sin comprimir, 16 y 32 = zlib. Cabecera: MD5 del archivo, nombre UTF-16 de 128 bytes, MD5 de la cabecera, tamaño de la cabecera y posición de los datos. **[confirmado]**
+- SGA del juego y tamaños: `DXP2Data-Music.sga` 746 MB, `DXP2\Locale\Spanish\DXP2Data-Sound-Speech.sga` 464 MB, `DXP2Data.sga` 354 MB, `DXP2Data-SharedTextures-Full.sga` 340 MB, `W40kData-Sound-Speech.sga` 310 MB, `W40kData-SharedTextures-Full.sga` 258 MB; los `-Whm-*` entre 36 y 126 MB; `W40kData.sga` 32 MB; `Engine\Engine.sga` 84 MB. `DXP2DataLoc.sga`, `DXP2DataKeys.sga` y `W40kDataKeys.sga` están casi vacíos. Hay los tres niveles `Whm-High/Medium/Low` y `Sound-Full/Med/Low`, pero solo `SharedTextures-Full`.
 
 ### Relic Chunky
 - Contenedor común de muchos formatos: RGD, WHM, RSH, RTX, WTP y mapas. **[confirmado]**
@@ -221,13 +231,24 @@ Causas de fallo que **no** aparecen bien explicadas en el log y que el intérpre
 
 | Fuente | Licencia | Uso permitido en Dawn Tool |
 |---|---|---|
-| MAK-Relic-Tool (Python: SGA v2, chunky, UCS) | GPL-3.0 | Leer documentación y usar como referencia para comparar resultados en pruebas locales. No copiar código |
+| MAK-Relic-Tool (Python: SGA v2, chunky, UCS) | GPL-3.0 | Permitido como dependencia (ver decisión abajo). Tras probarlo, solo se usa como **referencia en los tests** (ver "Prueba de MAK-Relic-Tool") |
 | `blender_dow` (WHM, RSH) | GPL-3.0 | Igual que arriba |
 | Corsix's Mod Studio | La documentación se publica bajo GPL; la licencia del programa no queda clara en su sitio | Leer la documentación. No copiar código |
 | `jbelford/CorsixsModStudio` (docs de formatos) | No indicada en las páginas consultadas | Leer la documentación. Revisar la licencia antes de usar cualquier otra cosa |
 | open-compote (`SGA-V2.md`) | No revisada | Leer la documentación |
 
 **Decisión (2026-11-28):** Dawn Tool es GPL-3.0-or-later y de uso personal. Se pueden usar como dependencias las bibliotecas GPL-3.0 de MAK-Relic-Tool (SGA v2, chunky, UCS) y adaptar código GPL-3.0 indicando su origen. MAK-Relic-Tool no cubre RGD ni la decodificación de WHM, así que esas partes se escriben igual. Antes de depender de una biblioteca, comprobar con los archivos reales de Dark Crusade que funcione (por ejemplo, abrir `DXP2Data.sga` completo).
+
+### Prueba de MAK-Relic-Tool con archivos reales (2026-11-28)
+
+Versiones: `relic-tool-sga-v2` 1.0.0, `relic-tool-chunky` 1.0.0 (trae solo `chunky-v1`), `relic-tool-ucs` 1.0.0, en Python 3.12.10.
+
+- **Instalación:** las tres instalan, pero SGA y chunky **no importan** con setuptools actual: dependen de `fs` 2.4.16, que usa `pkg_resources`, ya retirado de setuptools 81. Funcionan fijando `setuptools<81`, con un aviso de que `pkg_resources` desaparece.
+- **SGA v2:** abre `DXP2Data.sga` completo y bien (7644 archivos, 5,6 s). Pero descomprime **todo** a memoria al abrir: 1,1 GB de RAM para ese archivo. Con `DXP2Data-Music.sga` y el resto serían varios GB. No sirve para el indexador; sí como referencia en los tests.
+- **Chunky v1.1:** lee bien `.rgd`, `.rsh` y `.whm` (árbol, versiones y tamaños correctos). **La escritura está rota:** `ChunkHeaderSerializer.pack` pasa los argumentos en el orden equivocado y falla (`argument for 's' must be a bytes object`). Además cambia los nombres con `/` o `\` por `-`. Sirve solo como referencia de lectura en los tests.
+- **UCS:** lee los seis `.ucs` probados, pero **pierde datos**: recorta los espacios al inicio de 586 de 4480 textos de `DOW3G.ucs`, y al escribir usa LF en vez de CRLF. La ida y vuelta no da el mismo archivo (479.774 contra 481.746 bytes). No sirve.
+
+**Conclusión:** ninguna se usa en tiempo de ejecución. SGA, chunky y UCS se escriben en código propio; las de SGA y chunky quedan como dependencias opcionales de desarrollo, para comparar resultados en tests locales.
 
 ---
 

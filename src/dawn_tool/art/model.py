@@ -3,7 +3,9 @@
 Cada material de una malla es una pieza. Su textura se busca, en orden:
 1. TXTR incrustado en el mismo .whm con ese nombre;
 2. `<textura>.rsh` en el índice (mod, requeridos y juego base);
-3. si no hay, un patrón de cuadros, y la pieza queda marcada sin textura.
+3. `<textura>.rtx` o `<textura>_default_0.rtx` (texturas de campaña, el mismo TXTR que una .rsh);
+4. si no hay, un patrón de cuadros, y la pieza queda marcada sin textura.
+Si existe `<textura>_default.wtp`, la pieza admite color de equipo (art.teamcolour).
 Necesita numpy (extra gui).
 """
 
@@ -29,7 +31,9 @@ class Part:
     uvs: np.ndarray            # (N, 2) float32
     triangles: np.ndarray      # (M, 3) uint32
     image: np.ndarray          # (alto, ancho, 4) uint8
-    texture_source: str        # 'incrustada', ruta de la .rsh o 'sin textura'
+    texture_source: str        # 'incrustada', ruta de la .rsh/.rtx o 'sin textura'
+    wtp: str | None = None     # ruta del .wtp con las capas de color de equipo, si hay
+    base_image: np.ndarray | None = None   # la textura sin color de equipo
 
     @property
     def textured(self) -> bool:
@@ -73,8 +77,11 @@ def load_model(index: Index, path: str, data: bytes | None = None) -> Model:
         try:
             if nombre.lower() in embedded:
                 res = decode(texture_from_txtr(embedded[nombre.lower()], path)), "incrustada"
-            elif key + ".rsh" in index:
-                res = decode(read_texture(index.read(key + ".rsh"), key + ".rsh")), key + ".rsh"
+            else:
+                for ext in (".rsh", ".rtx", "_default_0.rtx"):
+                    if key + ext in index:
+                        res = decode(read_texture(index.read(key + ext), key + ext)), key + ext
+                        break
         except Exception as e:
             model.warnings.append(f"No se pudo leer la textura {nombre}: {e}")
         if res is None:
@@ -89,6 +96,29 @@ def load_model(index: Index, path: str, data: bytes | None = None) -> Model:
         for mat in m.materials:
             tri = np.frombuffer(mat.indices, np.uint16).astype(np.uint32).reshape(-1, 3)
             img, src = textura(mat.texture)
-            model.parts.append(Part(m.name, mat.texture, pos, uv, tri, img, src))
+            k = vpaths.normalize(mat.texture) + "_default.wtp"
+            model.parts.append(Part(m.name, mat.texture, pos, uv, tri, img, src, k if k in index else None, img))
     model.warnings = list(dict.fromkeys(model.warnings))
     return model
+
+
+def apply_team_colour(model: Model, index: Index, team=None) -> int:
+    """Pinta (o quita, con team=None) el color de equipo en las piezas que tienen .wtp. Devuelve cuántas cambió."""
+    from dawn_tool.art.teamcolour import apply, read_wtp
+    cache = model.__dict__.setdefault("_wtp", {})
+    n = 0
+    for p in model.parts:
+        if p.wtp is None or p.base_image is None:
+            continue
+        if team is None:
+            p.image = p.base_image
+            n += 1
+            continue
+        try:
+            if p.wtp not in cache:
+                cache[p.wtp] = read_wtp(index.read(p.wtp), p.wtp)
+            p.image = apply(cache[p.wtp], team, p.base_image)
+            n += 1
+        except Exception as e:
+            model.warnings.append(f"Color de equipo de {p.texture}: {e}")
+    return n

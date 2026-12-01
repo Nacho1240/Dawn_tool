@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
         self.tab_err.cargar()
         self.tab_patch.cargar()
         self.tab_bulk.cargar()
+        self._minis.clear()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()
         if self._seleccionar:
@@ -373,6 +374,12 @@ class MainWindow(QMainWindow):
         self.btn_3d.setEnabled(False)
         self.btn_3d.clicked.connect(self._ver_3d)
         fila.addWidget(self.btn_3d)
+        self.lbl_mini = QLabel()
+        self.lbl_mini.setFixedSize(160, 160)
+        self.lbl_mini.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_mini.hide()
+        fila.addWidget(self.lbl_mini)
+        self._minis: dict[str, object] = {}
         dv.addLayout(fila)
         self.tbl_versiones = QTableWidget(0, 4)
         self.tbl_versiones.setHorizontalHeaderLabels(["", "Origen", "Tamaño", "Ruta original"])
@@ -410,6 +417,7 @@ class MainWindow(QMainWindow):
         self._ruta_actual = path
         self.btn_origen.setEnabled(path.endswith(".rgd") and n > 1)
         self.btn_3d.setEnabled(path.endswith(".whm"))
+        self._miniatura(path)
         self.lbl_archivo.setText(f"<b>{path}</b>" + (f" — {n} versiones; gana la primera" if n > 1 else ""))
         self.tbl_versiones.setRowCount(n)
         for row, e in enumerate(versiones):
@@ -439,6 +447,47 @@ class MainWindow(QMainWindow):
                 if r.problem:
                     it.setForeground(1, QColor("#c62828"))
             raiz.setExpanded(True)
+
+    def _miniatura(self, path: str) -> None:
+        """Miniatura de modelos y texturas (M3), calculada en segundo plano y guardada en memoria."""
+        self.lbl_mini.hide()
+        if not path.endswith((".whm", ".rsh", ".rtx", ".wtp")):
+            return
+        if path in self._minis:
+            self._poner_mini(path, self._minis[path])
+            return
+        try:
+            from dawn_tool.gui.thumbnail import thumbnail
+        except ImportError:  # falta numpy (extra gui)
+            return
+        idx = self.index
+        t = Task(lambda _p: thumbnail(idx, path, 160))
+
+        def listo(img) -> None:
+            self._tasks.remove(t)
+            self._minis[path] = img
+            self._poner_mini(path, img)
+
+        def fallo(msg: str, _traza: str) -> None:
+            self._tasks.remove(t)
+            self._minis[path] = msg
+
+        t.signals.done.connect(listo)
+        t.signals.failed.connect(fallo)
+        self._tasks.append(t)
+        start(t)
+
+    def _poner_mini(self, path: str, img) -> None:
+        if getattr(self, "_ruta_actual", None) != path:
+            return  # el usuario ya eligió otro archivo
+        from PySide6.QtGui import QImage, QPixmap
+        if isinstance(img, QImage):
+            self.lbl_mini.setPixmap(QPixmap.fromImage(img))
+            self.lbl_mini.setToolTip("")
+        else:
+            self.lbl_mini.setText("sin\nminiatura")
+            self.lbl_mini.setToolTip(str(img) if img else "")
+        self.lbl_mini.show()
 
     def _arbol(self, parent, tabla: RgdTable) -> None:
         dic = self.dic
@@ -470,7 +519,7 @@ class MainWindow(QMainWindow):
         path, idx = self._ruta_actual, self.index
 
         def abrir(model) -> None:
-            self._visor = ViewerDialog(model, self)
+            self._visor = ViewerDialog(model, self, index=self.index)
             self._visor.show()
 
         self._correr(lambda _p: load_model(idx, path), abrir, f"Cargando {path}…")

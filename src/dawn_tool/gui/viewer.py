@@ -14,7 +14,8 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QSplitter, QTabWidget, QVBoxLayout,
+    QWidget,
 )
 
 from dawn_tool.art.model import Model, Part
@@ -60,6 +61,20 @@ class GLView(QOpenGLWidget):
             gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, w, h, 0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE,
                             np.ascontiguousarray(p.image))
         self._tex = ids
+
+    def reload_textures(self) -> None:
+        """Vuelve a subir las imágenes de las piezas (después de cambiar el color de equipo)."""
+        if not self._tex:
+            return
+        from OpenGL import GL as gl
+        self.makeCurrent()
+        for tid, p in zip(self._tex, self.model.parts):
+            gl.glBindTexture(gl.GL_TEXTURE_2D, tid)
+            h, w = p.image.shape[:2]
+            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, w, h, 0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE,
+                            np.ascontiguousarray(p.image))
+        self.doneCurrent()
+        self.update()
 
     def resizeGL(self, w: int, h: int) -> None:
         from OpenGL import GL as gl
@@ -145,11 +160,12 @@ class UVView(QWidget):
 
 
 class ViewerDialog(QDialog):
-    def __init__(self, model: Model, parent=None) -> None:
+    def __init__(self, model: Model, parent=None, index=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Visor 3D — {model.path}")
         self.resize(1200, 760)
         self.model = model
+        self.index = index
         split = QSplitter()
         izq = QWidget()
         iv = QVBoxLayout(izq)
@@ -167,6 +183,22 @@ class ViewerDialog(QDialog):
         self.lst.itemChanged.connect(self._visibles)
         self.lst.currentRowChanged.connect(lambda r: self.uv.set_part(model.parts[r] if r >= 0 else None))
         iv.addWidget(self.lst, 1)
+        self.cmb_tc = QComboBox()
+        self.cmb_tc.addItem("Sin color de equipo (textura original)", None)
+        n_wtp = sum(1 for p in model.parts if p.wtp)
+        if index is not None and n_wtp:
+            from dawn_tool.art.teamcolour import schemes
+            from dawn_tool.attrib.unit import race_of
+            raza = race_of(model.path)
+            todos = schemes(index)
+            # primero los de la raza del modelo (la carpeta del esquema suele ser '<raza>_race' o parecida)
+            propios = [s for s in todos if raza and raza.rstrip("s") in s.split("/")[2]]
+            for s in propios + [s for s in todos if s not in propios]:
+                self.cmb_tc.addItem(s.removeprefix("art/team_colours/").removesuffix(".teamcolour"), s)
+        self.cmb_tc.setEnabled(self.cmb_tc.count() > 1)
+        self.cmb_tc.currentIndexChanged.connect(lambda _i: self._color_equipo())
+        iv.addWidget(QLabel(f"Color de equipo ({n_wtp} piezas con .wtp; aproximado):"))
+        iv.addWidget(self.cmb_tc)
         for w in model.warnings[:8]:
             lbl = QLabel(w)
             lbl.setWordWrap(True)
@@ -182,6 +214,18 @@ class ViewerDialog(QDialog):
         split.addWidget(tabs)
         split.setSizes([340, 860])
         QHBoxLayout(self).addWidget(split)
+
+    def _color_equipo(self) -> None:
+        from dawn_tool.art.model import apply_team_colour
+        from dawn_tool.art.teamcolour import parse_teamcolour
+        path = self.cmb_tc.currentData()
+        tc = None
+        if path:
+            tc = parse_teamcolour(self.index.read(path).decode("latin-1"), path)
+        apply_team_colour(self.model, self.index, tc)
+        self.gl.reload_textures()
+        r = self.lst.currentRow()
+        self.uv.set_part(self.model.parts[r] if r >= 0 else None)
 
     def _visibles(self, _it) -> None:
         self.gl.visible = [self.lst.item(i).checkState() == Qt.CheckState.Checked for i in range(self.lst.count())]

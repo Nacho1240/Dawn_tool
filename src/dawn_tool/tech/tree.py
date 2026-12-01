@@ -107,6 +107,10 @@ class Req:
         extra = ", ".join(f"{k} {v:g}" if isinstance(v, float) else f"{k} {v}" for k, v in self.values.items())
         neg = "que NO esté completa: " if self.negated else ""
         out = f"{tipo}: {neg}{quien}" + (f" ({extra})" if extra else "") if quien else f"{tipo} ({extra})"
+        if self.links and not self.display:
+            # is_display_requirement = false: mientras no se cumple, el botón no aparece (los 136 requisitos de
+            # «solo campaña» de 3rd Generation son así) **[probable]**
+            out += " [oculto: el botón no aparece hasta cumplirlo]"
         if self.leftover:
             out += " [quedó en una ranura vacía; el juego lo lee igual]"
         if self.absent:

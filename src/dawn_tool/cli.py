@@ -398,6 +398,89 @@ def _cmd_dependencias(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mostrar_y_aplicar(args, cp, plan) -> int:
+    print(cp.summary())
+    for w in cp.warnings:
+        print(f"[aviso] {w}")
+    filas = plan.preview()
+    print(f"\nVista previa ({len(filas)} archivos en el parche):")
+    for f in filas[:args.mostrar]:
+        print(f"    {f.rel}")
+    if len(filas) > args.mostrar:
+        print(f"    … y {len(filas) - args.mostrar} más")
+    if not args.aplicar:
+        print("\nNo se escribió nada. Repite con --aplicar para guardarlo (con respaldo y deshacer).")
+        return 0
+    plan.apply()
+    print("Listo. Se puede deshacer desde la pestaña «Parche».")
+    return 0
+
+
+def _destino_parche(args):
+    from dawn_tool.index.indexer import Index
+    from dawn_tool.index.resolver import resolve
+    from dawn_tool.patch import PatchMod
+
+    rd, dst = _abrir_indice(args)
+    patch = PatchMod.for_index(dst)
+    if patch is None:   # se abrió el mod original: trabajar sobre su parche, que lo tiene debajo
+        patch = PatchMod(rd.game_dir, rd.name)
+        if not patch.exists():
+            PatchMod.require(dst)   # mismo mensaje que en la interfaz: hay que crear el parche
+        dst.close()
+        rd = resolve(rd.game_dir, patch.name)
+        dst = Index.build(rd)
+    return rd, dst, patch
+
+
+def _cmd_trasplantar(args: argparse.Namespace) -> int:
+    from dawn_tool.index.dictionary import build_dictionary
+    from dawn_tool.index.indexer import Index
+    from dawn_tool.index.resolver import resolve
+    from dawn_tool.texts.catalog import TextCatalog
+    from dawn_tool.transplant import analysis as A
+    from dawn_tool.transplant import copier as C
+    from dawn_tool.transplant import deps as D
+
+    rd, dst, patch = _destino_parche(args)
+    rs = resolve(rd.game_dir, args.de)
+    src = Index.build(rs)
+    raiz = D.find_root(src, args.unidad)
+    if raiz is None:
+        print(f"No se encontró «{args.unidad}» en {rs.name}.")
+        return 1
+    cat_d = TextCatalog.load(rd)
+    an = A.analyze(D.build(src, [raiz], label=build_dictionary(src).label), src, dst, TextCatalog.load(rs), cat_d)
+    cp = C.plan_transplant(an, src, dst, cat_d, prefix=args.prefijo or C.default_prefix(rs.name),
+                           texts="destino" if args.textos_destino else "renumerar")
+    edificio = D.find_root(dst, args.edificio) if args.edificio else None
+    if args.edificio and edificio is None:
+        print(f"No se encontró el edificio «{args.edificio}» en el destino.")
+        return 1
+    produccion = [(edificio, cp.renames.get(raiz, raiz))] if edificio else []
+    plan = C.build_plan(cp, patch, cat_d, label=build_dictionary(dst).label, production=produccion)
+    return _mostrar_y_aplicar(args, cp, plan)
+
+
+def _cmd_clonar(args: argparse.Namespace) -> int:
+    from dawn_tool.index.dictionary import build_dictionary
+    from dawn_tool.texts.catalog import TextCatalog
+    from dawn_tool.transplant import copier as C
+    from dawn_tool.transplant import deps as D
+
+    rd, idx, patch = _destino_parche(args)
+    raiz = D.find_root(idx, args.unidad)
+    if raiz is None:
+        print(f"No se encontró «{args.unidad}».")
+        return 1
+    cat = TextCatalog.load(rd)
+    cp = C.plan_clone(idx, raiz, args.nuevo, entities=not args.sin_entidades, display=args.nombre, cat=cat)
+    edificio = D.find_root(idx, args.edificio) if args.edificio else None
+    produccion = [(edificio, cp.renames[raiz])] if edificio else []
+    plan = C.build_plan(cp, patch, cat, label=build_dictionary(idx).label, production=produccion)
+    return _mostrar_y_aplicar(args, cp, plan)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="dawn-tool", description="Herramientas para mods de Dark Crusade.")
     ap.add_argument("--version", action="version", version=f"dawn-tool {__version__}")
@@ -465,6 +548,29 @@ def build_parser() -> argparse.ArgumentParser:
     de.add_argument("--mostrar", type=int, default=20, help="cuántos elementos mostrar por lista (20)")
     de.add_argument("--mod", metavar="NOMBRE", help="mod de destino en vez del configurado")
     de.set_defaults(func=_cmd_dependencias)
+
+    tp = sub.add_parser("trasplantar", help="traer una unidad de otro mod al parche del mod (vista previa)")
+    tp.add_argument("unidad", help="squad o entidad del otro mod: ruta o nombre")
+    tp.add_argument("--de", metavar="MOD", required=True, help="mod de origen")
+    tp.add_argument("--prefijo", help="prefijo para los archivos que chocan (por defecto, del nombre del origen)")
+    tp.add_argument("--textos-destino", action="store_true",
+                    help="si un ID de texto ya existe en el destino, usar su texto en vez de renumerar")
+    tp.add_argument("--edificio", help="edificio del destino que la produce (ruta o nombre)")
+    tp.add_argument("--aplicar", action="store_true", help="escribir en el parche (si no, solo vista previa)")
+    tp.add_argument("--mostrar", type=int, default=30, help="cuántos archivos de la vista previa mostrar (30)")
+    tp.add_argument("--mod", metavar="NOMBRE", help="mod de destino en vez del configurado")
+    tp.set_defaults(func=_cmd_trasplantar)
+
+    cl = sub.add_parser("clonar", help="copiar un squad con otro nombre en el parche del mod (vista previa)")
+    cl.add_argument("unidad", help="squad o entidad: ruta o nombre")
+    cl.add_argument("nuevo", help="nombre de archivo de la copia (orden_squad_x_elite)")
+    cl.add_argument("--nombre", help="nombre visible nuevo (texto del juego)")
+    cl.add_argument("--sin-entidades", action="store_true", help="la copia usa las mismas entidades")
+    cl.add_argument("--edificio", help="edificio que produce la copia (ruta o nombre)")
+    cl.add_argument("--aplicar", action="store_true", help="escribir en el parche (si no, solo vista previa)")
+    cl.add_argument("--mostrar", type=int, default=30, help="cuántos archivos de la vista previa mostrar (30)")
+    cl.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    cl.set_defaults(func=_cmd_clonar)
 
     co = sub.add_parser("comparar", help="qué cambió entre dos versiones de un mod (dos carpetas)")
     co.add_argument("anterior", help="carpeta de la versión anterior")

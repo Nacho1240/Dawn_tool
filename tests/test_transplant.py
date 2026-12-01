@@ -154,3 +154,96 @@ def test_el_requisito_que_viene_en_el_trasplante_no_esta_roto(tmp_path):
     assert an.broken_requirements == [] and an.texts == []
     src.close()
     dst.close()
+
+
+# ===================================================================== fase (b) y (c): copia e integración
+
+CUARTEL = "attrib/ebps/races/orden/structures/orden_cuartel.rgd"
+
+
+def _con_parche(tmp_path, mod):
+    from dawn_tool.patch import PatchMod
+    destino = dict(DESTINO)
+    destino[CUARTEL] = rgd(spawner_ext=_t(squad_table=_t(squad_01="sbps\\races\\orden\\otro.lua", squad_02="")))
+    g = synth.make_game(tmp_path / "juego", extra_modules={"Origen": _mod("Origen", ORIGEN),
+                                                           "Destino": _mod("Destino", destino)})
+    f = g / "DXP2" / "Data" / "attrib" / "formations"
+    f.mkdir(parents=True)
+    (f / "block.rgd").write_bytes(rgd())
+    PatchMod(g, mod).plan_create().apply(backup_root=tmp_path / "resp")
+    return g
+
+
+def test_trasplante_renombra_lo_que_choca_y_renumera_textos(tmp_path):
+    from dawn_tool.patch import PatchMod
+    from dawn_tool.transplant import copier as C
+    g = _con_parche(tmp_path, "Destino")
+    rs, rd = resolve(g, "Origen"), resolve(g, "DawnTool_Destino")
+    src, dst = Index.build(rs), Index.build(rd)
+    cat_d = TextCatalog.load(rd)
+    an = A.analyze(D.build(src, [SQUAD]), src, dst, TextCatalog.load(rs), cat_d)
+    cp = C.plan_transplant(an, src, dst, cat_d, prefix=C.default_prefix("Origen"))
+    assert cp.renames == {"attrib/weapon/orden_rifle.rgd": "attrib/weapon/origen_orden_rifle.rgd"}
+    assert cp.text_ids == {100: 103}
+    assert {i: t for v in cp.new_texts.values() for i, t in v.items()} == {101: "Rifle", 103: "Escuadra X"}
+    assert any("requisitos" in w for w in cp.warnings)
+    plan = C.build_plan(cp, PatchMod.for_index(dst), cat_d, production=[(CUARTEL, SQUAD)])
+    rels = {p.rel for p in plan.preview()}
+    assert "Data/attrib/weapon/origen_orden_rifle.rgd" in rels and "Data/attrib/weapon/orden_rifle.rgd" not in rels
+    assert "Locale/Spanish/Destino.ucs" in rels and "recetas.json" in rels and f"Data/{CUARTEL}" in rels
+    plan.apply(backup_root=tmp_path / "resp")
+    i2 = Index.build(resolve(g, "DawnTool_Destino"))
+    ent = RgdFile.parse(i2.read("attrib/ebps/races/orden/troops/orden_x.rgd")).root
+    assert ent["combat_ext"]["hardpoints"]["hardpoint_01"]["weapon_table"]["weapon_01"]["weapon"] == \
+        "weapon\\origen_orden_rifle.lua"
+    assert ent["ui_ext"]["screen_name_id"] == "$103"
+    assert RgdFile.parse(i2.read("attrib/weapon/orden_rifle.rgd")).root["ui_info"]["screen_name_id"] == "$7"
+    assert RgdFile.parse(i2.read(CUARTEL)).root["spawner_ext"]["squad_table"]["squad_02"] == \
+        "sbps\\races\\orden\\orden_squad_x.lua"
+    cat2 = TextCatalog.load(resolve(g, "DawnTool_Destino"))
+    assert cat2.text(103)[0] == "Escuadra X" and cat2.text(101)[0] == "Rifle" and cat2.text(100)[0] == "Otra cosa"
+    for i in (src, dst, i2):
+        i.close()
+
+
+def test_trasplante_con_los_textos_del_destino(tmp_path):
+    from dawn_tool.transplant import copier as C
+    g = _con_parche(tmp_path, "Destino")
+    rs, rd = resolve(g, "Origen"), resolve(g, "DawnTool_Destino")
+    src, dst = Index.build(rs), Index.build(rd)
+    cat_d = TextCatalog.load(rd)
+    an = A.analyze(D.build(src, [SQUAD]), src, dst, TextCatalog.load(rs), cat_d)
+    cp = C.plan_transplant(an, src, dst, cat_d, prefix="x", texts="destino")
+    assert cp.text_ids == {} and {i for v in cp.new_texts.values() for i in v} == {101}
+    src.close()
+    dst.close()
+
+
+def test_clonar_un_squad_con_sus_entidades_y_nombre_nuevo(tmp_path):
+    from dawn_tool.patch import PatchMod, RecipeBook, plan_reapply
+    from dawn_tool.transplant import copier as C
+    g = _con_parche(tmp_path, "Origen")
+    r = resolve(g, "DawnTool_Origen")
+    idx, cat = Index.build(r), TextCatalog.load(r)
+    cp = C.plan_clone(idx, SQUAD, "orden_squad_x_elite", display="Escuadra Élite", cat=cat)
+    nueva_ent = "attrib/ebps/races/orden/troops/orden_x_elite.rgd"
+    assert cp.renames == {SQUAD: "attrib/sbps/races/orden/orden_squad_x_elite.rgd",
+                          "attrib/ebps/races/orden/troops/orden_x.rgd": nueva_ent}
+    patch = PatchMod.for_index(idx)
+    C.build_plan(cp, patch, cat, production=[(HQ, cp.renames[SQUAD])]).apply(backup_root=tmp_path / "resp")
+    i2 = Index.build(resolve(g, "DawnTool_Origen"))
+    sq = RgdFile.parse(i2.read("attrib/sbps/races/orden/orden_squad_x_elite.rgd")).root
+    assert sq["squad_loadout_ext"]["trooper_base"]["type"] == "ebps\\races\\orden\\troops\\orden_x_elite.lua"
+    assert sq["squad_ui_ext"]["ui_info"]["screen_name_id"] == "$103"
+    assert RgdFile.parse(i2.read(nueva_ent)).root["ui_ext"]["screen_name_id"] == "$103"
+    # el original no cambia; el HQ produce el clon en la ranura libre
+    assert RgdFile.parse(i2.read(SQUAD)).root["squad_ui_ext"]["ui_info"]["screen_name_id"] == "$100"
+    assert RgdFile.parse(i2.read(HQ)).root["spawner_ext"]["squad_table"]["squad_03"] == \
+        "sbps\\races\\orden\\orden_squad_x_elite.lua"
+    assert TextCatalog.load(resolve(g, "DawnTool_Origen")).text(103)[0] == "Escuadra Élite"
+    # las recetas copiar + fijar rehacen lo mismo
+    p2 = PatchMod.for_index(i2)
+    rp = plan_reapply(i2, p2, RecipeBook.load(p2.recipes_path, p2.base))
+    assert all(row.applied for row in rp.rows), [row.note for row in rp.rows if not row.applied]
+    for i in (idx, i2):
+        i.close()

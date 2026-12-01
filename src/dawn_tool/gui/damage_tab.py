@@ -12,8 +12,11 @@ from PySide6.QtWidgets import (
 )
 
 from dawn_tool.attrib.compare import MISSING, compare_versions
-from dawn_tool.attrib.damage import DamagePlan, plan_damage, unit_weapons, weapon_damage, weapon_users
-from dawn_tool.attrib.squads import Squad, list_squads, load_texts
+from dawn_tool.attrib.damage import DamagePlan, plan_damage, unit_weapons, weapon_damage
+from dawn_tool.attrib.squads import Squad, load_texts
+from dawn_tool.attrib.unit import UnitModel
+from dawn_tool.index.cache import DerivedCache
+from dawn_tool.patch import PatchMissing, PatchMod, base_of
 from dawn_tool.safety.transaction import TransactionError, list_transactions
 from dawn_tool.vfs import paths as vpaths
 
@@ -132,9 +135,15 @@ class DamageTab(QWidget):
         self.tbl.setRowCount(0)
         self._llenar_lista()
 
-        def trabajo(_p):
+        def trabajo(p):
             texts = load_texts(idx.resolved)
-            return weapon_users(idx), {s.label: s for s in list_squads(idx, texts)}
+            # Caché por mod original: el parche y el original comparten los mismos archivos de debajo.
+            cache = DerivedCache.for_mod(base_of(idx.resolved.name) or idx.resolved.name)
+            m = UnitModel(idx, texts, cache)
+            users = m.weapon_users()
+            units = m.units(progress=p)
+            m.prune_and_save()
+            return users, {u.label: u for u in units}
 
         self.win._correr(trabajo, self._usuarios, "Leyendo squads y qué unidades usan cada arma…")
 
@@ -165,7 +174,7 @@ class DamageTab(QWidget):
             self.cmb_miembro.blockSignals(False)
             self._unidad(texto)
             return
-        self.lbl_squad.setText(f"<b>{sq.name or vpaths.name(sq.path)}</b> ({sq.path})")
+        self.lbl_squad.setText(f"<b>{sq.name or vpaths.name(sq.path)}</b> ({sq.path}){_resumen(sq)}")
         for m in sq.members:
             self.cmb_miembro.addItem(f"{m.role}: {m.path}" + ("" if m.exists else "  (no existe)"), m.path)
         self.cmb_miembro.blockSignals(False)
@@ -226,6 +235,8 @@ class DamageTab(QWidget):
                                     ("morale_damage", self.chk_moral)) if c.isChecked())
 
     def _preview(self) -> None:
+        if not self.win.asegurar_parche():
+            return  # se ofreció crear el mod de parches; el cambio se repite después
         armas = self._elegidas()
         if not self.unit or not armas or not self._campos():
             QMessageBox.information(self, "Dawn Tool", "Elige al menos un arma y un campo.")
@@ -247,8 +258,8 @@ class DamageTab(QWidget):
                 t.setItem(row, col, _ro(v))
         archivos = "; ".join(f"{p.kind.value} {p.rel}" for p in prev)
         avisos = "".join(f"<br><span style='color:#ef6c00'>⚠ {w}</span>" for w in self.dp.warnings)
-        self.lbl_prev.setText(f"Se escribe en <b>{self.dp.target}</b> (la carpeta de mayor prioridad del mod; "
-                              f"el juego base no se toca): {archivos}.{avisos}")
+        self.lbl_prev.setText(f"Se escribe en el mod de parches, <b>{self.dp.target}</b> (el mod original y el "
+                              f"juego base no se tocan), y el cambio queda como receta: {archivos}.{avisos}")
         self.btn_apl.setEnabled(bool(self.dp.rows))
 
     def _aplicar(self) -> None:
@@ -271,8 +282,13 @@ class DamageTab(QWidget):
     def _deshacer(self) -> None:
         if not self.win.index:
             return
-        from dawn_tool.attrib.damage import target_folder
-        destino = target_folder(self.win.index)
+        try:
+            destino = PatchMod.require(self.win.index).folder
+        except PatchMissing:
+            QMessageBox.information(self, "Dawn Tool", "Este mod no tiene mod de parches, así que Dawn Tool no hizo "
+                                    "cambios que deshacer aquí. Los cambios anteriores hechos directo en el mod se "
+                                    "pueden traer al parche desde la pestaña «Parche».")
+            return
         cands = [t for t in list_transactions() if t.status == "aplicada" and t.root == destino]
         if not cands:
             QMessageBox.information(self, "Dawn Tool", "No hay cambios para deshacer en este mod.")
@@ -289,6 +305,29 @@ class DamageTab(QWidget):
                 return
             t.undo(force=True)
         self.win.recargar(seleccionar=self.unit)
+
+
+def _num(v: float | None) -> str:
+    return "?" if v is None else f"{v:g}"
+
+
+def _costo(c: dict[str, float]) -> str:
+    return ", ".join(f"{v:g} {k}" for k, v in c.items() if v) or "gratis"
+
+
+def _resumen(sq: Squad) -> str:
+    """Línea con los datos del modelo de unidad (B3)."""
+    d, t = sq.data, sq.trooper
+    if d is None:
+        return ""
+    partes = [f"tamaño {_num(d.unit_min)}–{_num(d.unit_max)}", f"moral {_num(d.morale)}"]
+    if t is not None and t.data is not None:
+        partes.append(f"soldado: {_num(t.data.hitpoints)} de vida, {t.data.armour_type or '?'}, "
+                      f"{_costo(t.data.cost)}")
+    req = [r.ref for r in d.requirements if r.to_build]
+    if req:
+        partes.append("requiere " + ", ".join(vpaths.name(r.replace("\\", "/")) for r in req))
+    return "<br>" + " · ".join(partes)
 
 
 def show_origins(parent: QWidget, win: "MainWindow", path: str) -> None:

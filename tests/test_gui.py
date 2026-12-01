@@ -91,6 +91,8 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
 
     g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_attrib.MOD})
     (g / "DXP2" / "DXP2Data.sga").write_bytes(synth.make_sga({"attrib/weapon/plasma.rgd": test_attrib.arma(30, 40)}))
+    from dawn_tool.patch import PatchMod
+    PatchMod(g, "MiMod").plan_create().apply()
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
@@ -123,14 +125,14 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
     tab._aplicar()
     _esperar(app, lambda: win.index is not None and win.tab_dano.users is not None)
     _fin_tareas(app)
-    i2 = Index.build(resolve(g, "MiMod"))
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
     assert weapon_damage(i2, "attrib/weapon/espada.rgd")["min_damage"] == 60.0
     assert weapon_damage(i2, "attrib/weapon/plasma.rgd")["min_damage"] == 45.0
     i2.close()
     tab._deshacer()
     _esperar(app, lambda: win.index is not None)
     _fin_tareas(app)
-    i3 = Index.build(resolve(g, "MiMod"))
+    i3 = Index.build(resolve(g, "DawnTool_MiMod"))
     assert weapon_damage(i3, "attrib/weapon/espada.rgd")["min_damage"] == 40.0
     assert i3.winner("attrib/weapon/plasma.rgd").source.module == "DXP2"  # la copia del mod se borró
     i3.close()
@@ -170,4 +172,42 @@ def test_errores_analiza_el_log(app, tmp_path, monkeypatch):
     assert "Causa:" in tab.txt.toPlainText()
     tab._doble_clic(hijo, 0)
     assert win.tabs.currentIndex() == 1 and win.tbl_versiones.rowCount() == 1
+    win.close()
+
+
+def test_parche_crear_y_recetas(app, tmp_path, monkeypatch):
+    import test_attrib
+    from dawn_tool.gui import patch_tab
+    from dawn_tool.patch import RecipeBook
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_attrib.MOD})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    vistos = []
+    monkeypatch.setattr(patch_tab, "confirmar", lambda _p, _t, texto, lineas: vistos.append(lineas) or True)
+
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    tab = win.tab_patch
+    assert tab.btn_crear.isEnabled() and not tab.btn_reaplicar.isEnabled()
+    assert win.asegurar_parche() is False  # lo crea y vuelve a abrir el mod
+    assert vistos[0] == ["crear: DawnTool_MiMod.module", "crear: DawnTool_MiMod/recetas.json"]
+    _esperar(app, lambda: win.index is not None and win.index.resolved.name == "DawnTool_MiMod")
+    _fin_tareas(app)
+    assert [win.cmb_mod.itemData(i) for i in range(win.cmb_mod.count())].count("DawnTool_MiMod") == 0
+    assert tab.btn_reaplicar.isEnabled() and "DawnTool_MiMod" in tab.lbl.text()
+    assert win.asegurar_parche() is True
+
+    # un cambio con receta, y la pestaña lo muestra
+    from dawn_tool.attrib.damage import plan_damage
+    plan_damage(win.index, ["attrib/weapon/espada.rgd"], 10).plan.apply()
+    win.recargar()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    assert tab.tbl.rowCount() == 1 and "espada" in tab.tbl.item(0, 1).text()
+    tab._detalle(0)
+    assert "×1.1" in tab.txt.toPlainText()
+    assert len(RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas) == 1
     win.close()

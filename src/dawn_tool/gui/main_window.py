@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QSortFilterProxyModel, QStringListModel, Qt
@@ -20,6 +21,7 @@ from dawn_tool.gui.worker import Task, start
 from dawn_tool.index.dictionary import build_dictionary
 from dawn_tool.index.indexer import Index
 from dawn_tool.index.resolver import list_modules, resolve
+from dawn_tool.patch import PatchMod, base_of, is_patch
 from dawn_tool.search import Query, search
 
 _SEV_COLOR = {"error": QColor("#c62828"), "aviso": QColor("#ef6c00"), "info": QColor("#546e7a")}
@@ -68,6 +70,13 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.errors_tab import ErrorsTab
         self.tab_err = ErrorsTab(self)
         self.tabs.addTab(self.tab_err, "Errores")
+        from dawn_tool.gui.patch_tab import PatchTab
+        self.tab_patch = PatchTab(self)
+        self.tabs.addTab(self.tab_patch, "Parche")
+        from dawn_tool.gui.watcher import ModWatcher
+        self.watcher = ModWatcher(self)
+        self.watcher.changed.connect(self._cambio_externo)
+        self._abierto_en = 0.0
         lay.addWidget(self.tabs)
         self.setCentralWidget(central)
 
@@ -110,13 +119,13 @@ class MainWindow(QMainWindow):
         self.lbl_juego.setText(str(g))
         self.cmb_mod.clear()
         for m in list_modules(g):
-            if m.playable is False:
-                continue
+            if m.playable is False or is_patch(m.name):
+                continue  # el mod de parches se abre a través de su mod original
             ui = m.ui_name or ""
             texto = m.name if not ui or ui.startswith("$") else f"{m.name} — {ui}"
             self.cmb_mod.addItem(texto, m.name)
         if self.cfg.mod:
-            i = self.cmb_mod.findData(self.cfg.mod, flags=Qt.MatchFlag.MatchFixedString)
+            i = self.cmb_mod.findData(base_of(self.cfg.mod) or self.cfg.mod, flags=Qt.MatchFlag.MatchFixedString)
             if i >= 0:
                 self.cmb_mod.setCurrentIndex(i)
         self.btn_abrir.setEnabled(self.cmb_mod.count() > 0)
@@ -151,7 +160,9 @@ class MainWindow(QMainWindow):
         self.btn_abrir.setEnabled(False)
 
         def trabajo(progress):
-            r = resolve(g, mod)
+            # Si el mod tiene mod de parches, se abre ese: lo incluye y es donde se escribe (B1).
+            parche = PatchMod(g, mod)
+            r = resolve(g, parche.name if parche.exists() else mod)
             idx = Index.build(r, progress=progress)
             progress("diccionario de nombres", 0, 0)
             return idx, build_dictionary(idx)
@@ -167,6 +178,9 @@ class MainWindow(QMainWindow):
         self.tab_dano.cargar()
         self.tab_tex.cargar()
         self.tab_err.cargar()
+        self.tab_patch.cargar()
+        self.watcher.watch(self.index.resolved)
+        self._abierto_en = time.monotonic()
         if self._seleccionar:
             self.tab_dano._unidad(self._seleccionar)
             self._seleccionar = None
@@ -178,6 +192,46 @@ class MainWindow(QMainWindow):
         """Vuelve a abrir el mod (después de escribir) y, si se pide, vuelve a la unidad."""
         self._seleccionar = seleccionar
         self._abrir()
+
+    def _cambio_externo(self, path: str) -> None:
+        """Algo cambió en las carpetas del mod. Si no fue Dawn Tool (que ya recarga), se recarga."""
+        if self._tasks or time.monotonic() - self._abierto_en < 3 or not self.index:
+            return
+        self.statusBar().showMessage(f"Cambió {path} por fuera de Dawn Tool; se vuelve a abrir el mod…")
+        self.recargar(seleccionar=getattr(self.tab_dano, "unit", None))
+
+    def asegurar_parche(self) -> bool:
+        """True si el mod abierto ya es el de parches. Si no, ofrece crearlo (y recarga)."""
+        if not self.index:
+            return False
+        if PatchMod.for_index(self.index) is not None:
+            return True
+        base = self.index.resolved.name
+        parche = PatchMod(self.index.resolved.game_dir, base)
+        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        try:
+            plan = parche.plan_create()
+            lineas = preview_lines(plan)
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return False
+        texto = (f"Dawn Tool no escribe en el mod original. Para guardar cambios se crea el mod de parches "
+                 f"<b>{parche.name}</b>: requiere a {base} y guarda solo los archivos cambiados, así que el "
+                 f"original queda intacto y los cambios sobreviven a una actualización del mod. Para jugar con los "
+                 f"cambios, elige ese mod en el juego. Después de crearlo, repite la acción.")
+        if confirmar(self, "Crear el mod de parches", texto, lineas):
+            self.aplicar(plan)
+        return False
+
+    def aplicar(self, plan) -> None:
+        """Aplica un plan (con respaldo) y vuelve a abrir el mod."""
+        try:
+            t = plan.apply()
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return
+        self.statusBar().showMessage(f"Listo: {t.description}. Respaldo en {t.backup_dir}.")
+        self.recargar(seleccionar=getattr(self.tab_dano, "unit", None))
 
     def _habilitar(self, on: bool) -> None:
         for i in range(1, self.tabs.count()):

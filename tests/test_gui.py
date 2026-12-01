@@ -430,3 +430,29 @@ def test_comparar_versiones(app, tmp_path, monkeypatch):
     assert f"Unidades afectadas ({len(af)})" in titulos
     assert any(r.startswith("arma espada.rgd: cambiado") for r in af["attrib/ebps/marine.rgd"])
     win.close()
+
+
+def test_dialogo_conflictos(app, tmp_path, monkeypatch):
+    import test_conflicts
+    from test_versions import _arma
+    b = test_conflicts._mod("ModB", {"attrib/weapon/w.rgd": _arma(10, 20)})
+    a = test_conflicts._mod("ModA", {"attrib/weapon/w.rgd": _arma(15, 20)})
+    g = synth.make_game(tmp_path / "juego", extra_modules={"ModB": b, "ModA": a})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "ModA")
+
+    from dawn_tool.gui.conflicts_dialog import ConflictsDialog
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    dlg = ConflictsDialog(win)
+    assert [dlg.cmb.itemData(i) for i in range(dlg.cmb.count())] == ["ModB"]
+    dlg._comparar()
+    _esperar(app, lambda: dlg.rep is not None)
+    _fin_tareas(app)
+    raiz = dlg.tree.topLevelItem(0)
+    assert raiz.text(0).startswith("RGD con campos en conflicto (1)")
+    assert raiz.child(0).child(0).text(1) == "conflicto"
+    win.close()

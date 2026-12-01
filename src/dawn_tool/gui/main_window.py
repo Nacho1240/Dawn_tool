@@ -300,6 +300,10 @@ class MainWindow(QMainWindow):
         self.btn_ver.setToolTip("Qué cambió entre dos versiones del mod: archivos, campos, textos, unidades y recetas")
         self.btn_ver.clicked.connect(self._versiones)
         fila.addWidget(self.btn_ver)
+        self.btn_conf = QPushButton("Conflictos con otro mod…")
+        self.btn_conf.setToolTip("Qué archivos y campos cambian este mod y otro instalado, y cuáles chocan")
+        self.btn_conf.clicked.connect(self._conflictos)
+        fila.addWidget(self.btn_conf)
         v.addLayout(fila)
         self.lst_problemas = QListWidget()
         self.lst_problemas.setWordWrap(True)
@@ -319,6 +323,14 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.dictionary_dialog import DictionaryDialog
         self._dlg_dic = DictionaryDialog(self)
         self._dlg_dic.show()
+
+    def _conflictos(self) -> None:
+        if not self.index:
+            QMessageBox.information(self, "Dawn Tool", "Abre un mod primero.")
+            return
+        from dawn_tool.gui.conflicts_dialog import ConflictsDialog
+        self._dlg_conf = ConflictsDialog(self)
+        self._dlg_conf.show()
 
     def _versiones(self) -> None:
         from dawn_tool.gui.versions_dialog import VersionsDialog

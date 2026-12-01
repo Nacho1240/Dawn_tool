@@ -136,9 +136,11 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Etapa 7 terminada.**
 
+**Etapa 8, detector de conflictos (10) hecho (2026-12-01), `diff/conflicts.py`, botón «Conflictos con otro mod…» de «Resumen» y `dawn-tool conflictos OTRO`:** compara los archivos propios (sin el juego base) del mod abierto y de otro instalado. Iguales no cuentan; en los RGD distintos hace una comparación a tres bandas con el ancestro común (la versión de un módulo que comparten los dos, o la del juego base): campos que cambió solo A, solo B, los dos igual, o los dos distinto (conflicto). Los demás archivos distintos se informan como «uno pisa al otro». Con el parche contra 3rd Generation: 65.454 archivos en común en 2,3 s, 8 RGD que se pueden juntar y ningún conflicto. Sin ancestro común, un campo que los dos tienen distinto cuenta como conflicto.
+
 ### Próxima sesión: etapa 8
 
-1. Etapa 8: detector de conflictos (10), empaquetador (8) con escritura de SGA y árbol tecnológico (9), en ese orden (el detector es el más barato).
+1. Etapa 8: empaquetador (8) con escritura de SGA y árbol tecnológico (9).
 2. Hecho (2026-12-01): la edición masiva también tiene el modo «respecto al original» (por defecto) y fijar un valor reemplaza las recetas anteriores del campo; `patch.recipes.original_source` da la versión original (también de las copias).
 3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
 

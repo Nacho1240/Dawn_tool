@@ -277,6 +277,27 @@ def _cmd_comparar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_conflictos(args: argparse.Namespace) -> int:
+    from dawn_tool.diff import conflicts as c
+    from dawn_tool.index.dictionary import build_dictionary
+    from dawn_tool.index.indexer import Index
+    from dawn_tool.index.resolver import resolve
+
+    _r, a = _abrir_indice(args)
+    b = Index.build(resolve(a.resolved.game_dir, args.otro))
+    rep = c.detect(a, b, label=build_dictionary(a).label)
+    print(rep.summary())
+    for f in rep.real_conflicts[:args.mostrar]:
+        print(f"\n{f.path}  ({f.kind}; A: {f.module_a}, B: {f.module_b})")
+        for x in f.conflicts[:10]:
+            print(f"    {x.field}: ancestro {x.base!r}, A {x.a!r}, B {x.b!r}")
+    if len(rep.real_conflicts) > args.mostrar:
+        print(f"\n… y {len(rep.real_conflicts) - args.mostrar} archivos más con conflicto")
+    a.close()
+    b.close()
+    return 1 if rep.real_conflicts else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="dawn-tool", description="Herramientas para mods de Dark Crusade.")
     ap.add_argument("--version", action="version", version=f"dawn-tool {__version__}")
@@ -317,6 +338,12 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--sin-mod", action="store_true", help="no abrir el mod (más rápido, menos detalle)")
     e.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
     e.set_defaults(func=_cmd_errores)
+
+    cf = sub.add_parser("conflictos", help="archivos y campos que chocan entre el mod y otro instalado")
+    cf.add_argument("otro", help="nombre del otro mod (el .module sin extensión)")
+    cf.add_argument("--mostrar", type=int, default=30, help="cuántos archivos con conflicto mostrar (30)")
+    cf.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado como A")
+    cf.set_defaults(func=_cmd_conflictos)
 
     co = sub.add_parser("comparar", help="qué cambió entre dos versiones de un mod (dos carpetas)")
     co.add_argument("anterior", help="carpeta de la versión anterior")

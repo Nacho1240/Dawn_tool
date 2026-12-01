@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.3.0 — 2026-11-30
+
+### Etapa 4: base nueva
+- **Mod de parches:** Dawn Tool ya no escribe en el mod original. Crea `DawnTool_<mod>`, un mod pequeño que requiere al original y guarda solo los archivos cambiados. Si existe, la interfaz abre el mod a través de él, y el lanzador lo abre en el juego. Los cambios sobreviven a una actualización del mod.
+- **Recetas:** cada cambio queda también como operación legible en `recetas.json` ("arma X, `max_damage` ×1,2"). «Volver a aplicar las recetas» rehace el parche sobre una versión nueva del mod y avisa, sin pisarlo, si un valor original cambió.
+- **Traer cambios anteriores:** los cambios que el editor de daño hizo directo en el mod se pueden mover al parche, con su receta, y el mod queda como estaba.
+- **Modelo de unidad común:** squads con sus miembros, costo, vida, moral, armadura, velocidad, visión, habilidades, requisitos, modelo y armas. El editor de daño lo usa y muestra un resumen de cada squad.
+- **Caché:** lo que se extrae de cada RGD se guarda en disco y solo se relee lo que cambió. Abrir 3rd Generation por segunda vez pasa de unos 20 s a menos de 1 s para squads y armas. Dawn Tool vigila las carpetas del mod y recarga si algo cambia por fuera.
+- Pestaña «Parche»: estado, recetas, volver a aplicar y traer cambios.
+- El intérprete de errores menciona el límite de memoria de 2 GB como causa probable cuando el juego se cuelga en una fase de carga.
+
 ## 0.2.0 — 2026-11-30
 
 ### Etapa 5: errores (adelantada; la etapa 4, base nueva, sigue pendiente)

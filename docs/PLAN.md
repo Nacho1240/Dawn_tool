@@ -104,7 +104,7 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Visor 3D (2b) hecho (2026-11-29):** el botón «Ver en 3D» de «Archivos» abre el modelo con sus texturas, en OpenGL de función fija con PyOpenGL. Se rota arrastrando y se acerca con la rueda. Cada pieza se puede ocultar, y las piezas sin textura se ven con cuadros magenta y un aviso de qué `.rsh` falta. La pestaña «UV» muestra la textura de la pieza elegida con sus triángulos encima. Lee las texturas incrustadas en el `.whm` y las `.rsh` del índice (DXT1, DXT3, DXT5 y sin comprimir). Sin animaciones. Pendiente: color de equipo (`.wtp`) y texturas `.rtx`.
 
-**Etapa 5 (errores), adelantada el 2026-11-30:** el intérprete y el lanzador se hicieron antes de que se reordenaran las etapas, así que la etapa 5 ya está casi completa aunque la 4 no.
+**Etapa 5 (errores), adelantada el 2026-11-30:** el intérprete y el lanzador se hicieron antes de que se reordenaran las etapas.
 - `dawn_tool/logs/`: `parser` (líneas, categorías, continuaciones sin hora, bloques por mod, cierre normal), `store` (copia con fecha en `%LOCALAPPDATA%\DawnTool\logs`, sin duplicar), `refs` (quién usa cada `$ID` en una sola pasada: 2 s para los 6623 RGD de 3rd Generation), `rules` (las reglas) y `launcher`.
 - Reglas, cada una con causa y acción, cruzando el log con el índice y con los `.ucs` de todos los idiomas: cierre normal o no (con las últimas 10 líneas y la fase en que se cortó), mod cargado, carpetas y `.sga` que faltan (separa el ruido normal), `ArchiveFile` vacíos, `.ucs` con rangos que se cruzan (dice si se pierden textos), textos que faltan en la traducción, que ningún `.ucs` define (con el archivo que los usa y en qué `.ucs` agregarlos) o que caen en el rango de un `.ucs` del juego, blueprints y archivos que faltan (con nombres parecidos y el mapa que los pidió), errores de Direct3D, errores de SCAR con su pila, `bad ability name` de la IA, fases de carga lentas y "sin regla" para lo que parece un error y no se reconoce.
 - Pestaña «Errores» (funciona aun sin abrir el mod): elegir un log guardado, traer el último del juego o abrir otro; árbol por problema con su detalle; doble clic en una fila azul abre el archivo en «Archivos». Botón «Lanzar Dark Crusade con el mod» (`-modname <mod> -dev -nomovies`): guarda antes el log anterior, espera a que se cierre el juego (también si Steam lo relanza en otro proceso) y analiza el log nuevo.
@@ -112,27 +112,27 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 - Probado con el `warnings.log` real del 2026-11-30 (736 líneas): 2,4 s con el índice.
 - **Sin comprobar:** la regla de `bad ability name` (el error no salió en el log nuevo; la causa que da, que ninguna unidad tiene la habilidad, es una hipótesis) y la de SCAR (formato tomado de Soulstorm y Company of Heroes). Tampoco se probó el lanzador abriendo el juego de verdad.
 
-### Próxima sesión: etapa 4 (base nueva)
+**Etapa 4 (base nueva) hecha (2026-11-30):**
+- **Modelo de unidad (B3), `attrib/unit.py`:** `UnitModel` da squads (`Unit`) con sus miembros (tropa y líderes, con el costo de cada líder) y entidades (`Entity`) con vida, moral al morir, tipo de armadura, velocidad, visión, costo y tiempo, habilidades, modelo (`.whm` desde `entity_blueprint_ext/animator`), armas y requisitos (separa los de construcción, `squad_requirement_ext`, de los de habilidades). La raza sale de la ruta. Rutas de campo comprobadas con 3rd Generation: los 607 sbps cargan sin errores. El editor de daño lo usa (resumen del squad, y `weapon_users`); `attrib/squads.py` quedó como capa de compatibilidad.
+- **Mod de parches (B1), `patch/patchmod.py`:** `DawnTool_<mod>.module` en la carpeta del juego, con `DawnTool_<mod>\Data`, que requiere al mod y a sus mismos requeridos. Se crea con vista previa y deshacer. La interfaz lo esconde de la lista y, si existe, abre el mod a través de él. Todo lo que escribe el editor de daño va al parche (`target_folder` ya no apunta al mod original; sin parche da `PatchMissing` y la interfaz ofrece crearlo). El lanzador abre lo que esté abierto, o sea, el parche.
+- **Recetas (B2), `patch/recipes.py`:** `DawnTool_<mod>\recetas.json` (JSON legible) con operaciones `multiplicar`, `fijar` y `copiar`. Se escriben en la misma transacción que los archivos, así que deshacer también quita la receta. «Volver a aplicar las recetas» rehace los archivos del parche desde el original y, si un valor original cambió, no lo pisa y lo avisa; si un archivo del parche queda igual al original, lo borra para que se vea el original.
+- **Traer cambios anteriores (`patch/migrate.py`):** encuentra las transacciones aplicadas directo en el mod (la del +10 % a las armas de los Caballeros Grises del 29-11), copia esos archivos al parche, guarda la diferencia como receta (`fijar` por campo) y deshace el cambio en el mod. Probado en seco con la instalación real: 12 operaciones.
+- **Caché (B4), `index/cache.py`:** guarda lo que se extrae de cada RGD (unidades, entidades, armas que usan), con clave de origen, ruta, tamaño y fecha. Abrir el mod la segunda vez: 0,14 s en vez de unos 20 s para squads y armas. No se guarda la lista de archivos (ver Decisiones). `gui/watcher.py` vigila `attrib` y `Locale` de los mods que no son del juego y los `.module`, y recarga si algo cambia por fuera.
+- Pestaña «Parche»: estado, crear, lista de recetas con su detalle, volver a aplicar y traer cambios.
+- **Sin comprobar en el juego:** que el parche gane sobre el original (el orden está confirmado para mods con `RequiredMod`, pero no se probó con este parche), que el juego acepte un mod que solo requiere a otro y no trae `Locale`, y que lea bien `TextureFE` copiada del original.
 
-Antes de seguir, se rehace la base porque cambia cómo se escriben todas las herramientas:
+### Próxima sesión: etapa 5 (lo que falta de errores)
 
-1. **Modelo de unidad (B3):** extraer de `damage` el recorrido squad → miembros → hardpoints → armas a una pieza común, con costo, vida, moral, habilidades, requisitos, nombre del `.ucs` y modelo. El editor de daño pasa a usarla. Tests con 3rd Generation (los 607 sbps deben cargarse sin error).
-2. **Mod de parches (B1):** crear y abrir el mod de parches de un mod, con su `.module`; el indexador lo trata como un mod más de la cadena. Las transacciones escriben ahí. Comprobar en el juego que el parche gana sobre el original (de paso, cerrar `resolver.PRIORITY_VERIFIED`).
-3. **Recetas (B2):** formato, registro de cada cambio del editor de daño como receta, y "volver a aplicar recetas" con aviso cuando el valor original cambió.
-4. **Caché (B4):** índice en disco con invalidación por fecha y tamaño, y vigilante de carpetas en la interfaz.
-5. Ofrecer mover al parche los cambios que ya se hicieron directo en el mod.
-
-### Etapa 5 (lo que falta)
-
-1. **Lanzador con el mod de parches:** cuando exista B1, el lanzador abre el mod de parches en vez del original. Probarlo con el juego real y anotar en `docs/REFERENCIA.md` si `-dev` cambia el log.
-2. **Historial ligado a cambios (14):** relacionar cada log guardado (`logs/store`) con las transacciones y recetas aplicadas antes de esa ejecución.
+1. **Probar en el juego** con el usuario: crear el parche desde «Parche», traer el cambio del 29-11, lanzar el parche desde «Errores» y confirmar en el log (`MOD -- Initializing Mod dawntool_...`) y en partida que los cambios se ven. Anotar el resultado en `docs/REFERENCIA.md`. Revisar también si `-dev` cambia el log.
+2. **Historial ligado a cambios (14):** relacionar cada log guardado (`logs/store`) con las transacciones y recetas aplicadas antes de esa ejecución ("este error apareció después de cambiar X", con enlace para deshacer).
 3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
 
-Para la etapa 7: el gestor de `.ucs` (7) puede agregar los textos que el intérprete marca como faltantes; `logs/rules._ampliable` ya calcula qué `.ucs` puede crecer hasta un ID sin cruzarse con otro rango.
+Para la etapa 7: el gestor de `.ucs` (7) puede agregar los textos que el intérprete marca como faltantes; `logs/rules._ampliable` ya calcula qué `.ucs` puede crecer hasta un ID sin cruzarse con otro rango. Los textos del parche irán en `DawnTool_<mod>\Locale\<idioma>` como copia completa del `.ucs` original.
 
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
 - Escritura de SGA (etapa 8) y la carpeta `Engine`.
+- Si el juego no aguanta tantos módulos en la cadena (parche → mod → assets → DXP2 → W40k), anotarlo.
 - Una revisión de "archivos dañados" (hay 7 en 3rd Generation, ver `docs/REFERENCIA.md`).
 - El ejecutable con PyInstaller: `gui/app.py` ya llama a `multiprocessing.freeze_support()`.
 
@@ -155,3 +155,5 @@ Los agentes entran recién cuando las interfaces están definidas. Sin una espec
 - 2026-11-28: mod de ejemplo para pruebas: Dawn of War: 3rd Generation (`DOW3G_Data_DC.module`, que requiere `DOW3G_Assets.module`). Es un mod grande, así que sirve como prueba de carga y de casos raros.
 - 2026-11-30: se agrega el trasplante entre mods (11). El clonado (6) pasa a ser su caso simple y ambos comparten motor en una etapa 6 propia.
 - 2026-11-30: se aprueban las mejoras B1 a B4, M1 a M3 y las herramientas 12 a 14. Las etapas se reordenan: primero la base nueva (etapa 4) y después el intérprete (etapa 5). El indicador continuo del estado del mod se descartó.
+- 2026-11-30 (etapa 4, decidido con el usuario): mod de parches `DawnTool_<mod>` en la carpeta del juego; recetas en `DawnTool_<mod>\recetas.json`; los cambios hechos antes directo en el mod se ofrecen mover al parche (con vista previa, nunca solos); los textos `.ucs` del parche irán como copia completa del `.ucs` original, porque un archivo aparte chocaría por rango.
+- 2026-11-30 (B4): no se guarda en disco la lista de archivos del índice. Validarla exige mirar la fecha de cada archivo igual (1,6 s para 65.000 archivos con el disco en caché), y mirar solo las carpetas no detecta un archivo editado en su lugar. Se guarda lo que se extrae de cada RGD, que era lo lento (7,6 s solo para saber qué unidades usan cada arma). Esto reemplaza la decisión del 2026-11-29 sobre `index/cache.py`.

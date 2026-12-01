@@ -1,0 +1,257 @@
+"""Editor del árbol tecnológico (herramienta 9, segunda parte).
+
+Cambia qué produce un edificio y los requisitos de cualquier cosa del árbol. Los
+cambios se juntan en una `TreeEditSession` y se guardan en el mod de parches
+como recetas `fijar` (vista previa, respaldo y deshacer), así que sobreviven a
+una actualización del mod con «Volver a aplicar las recetas».
+
+- Producción: `spawner_ext/squad_table/squad_NN`, `research_ext/research_table/research_NN` y
+  `addon_ext/addons/addon_NN`. Agregar usa la primera ranura vacía (o una nueva al final); quitar deja la
+  ranura vacía (`""`), como las que trae el juego.
+- Requisitos (`required_N`): cambiar el destino escribe el campo del tipo (`structure_name`,
+  `research_name`…); quitar pone su `$REF` en `requirements\\required_none.lua`, que es como el juego marca una
+  ranura vacía **[verificar que el juego ignore los campos que quedan]**; agregar usa una ranura `required_none`
+  y escribe el `$REF` y los campos del tipo con los valores más comunes del mod.
+- Las referencias se escriben como las del juego: `sbps\\races\\chaos\\chaos_havoc_squad.lua`.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from dawn_tool.errors import DawnToolError
+from dawn_tool.formats.rgd import RgdFile, RgdTable
+from dawn_tool.index.indexer import Index
+from dawn_tool.patch.recipes import Operation, RecipeBook, get_field, new_recipe, set_field
+from dawn_tool.tech import tree as T
+from dawn_tool.vfs import paths as vpaths
+
+PRODUCE_TABLE = {T.SQUAD: ("spawner_ext/squad_table", "squad"),
+                 T.INVESTIGACION: ("research_ext/research_table", "research"),
+                 T.ADDON: ("addon_ext/addons", "addon")}
+REQ_ROOT = {T.EDIFICIO: "requirement_ext/requirements", T.SQUAD: "squad_requirement_ext/requirements",
+            T.INVESTIGACION: "requirements", T.ADDON: "requirements"}
+NONE_REF = "requirements\\required_none.lua"
+
+# Tipos de requisito que se pueden agregar: campo del destino, tipo de nodo y los demás campos con sus
+# valores más comunes en 3rd Generation (ver docs/REFERENCIA.md, «Árbol tecnológico»).
+REQ_TYPES = {
+    "required_structure": ("structure_name", T.EDIFICIO, {}),
+    "required_research": ("research_name", T.INVESTIGACION, {"research_must_not_be_complete": False,
+                                                            "hide_the_button_when_failed": False}),
+    "global_required_addon": ("global_addon_name", T.ADDON, {}),
+    "local_required_addon": ("addon_name", T.ADDON, {"replace_when_done": False}),
+    "required_squad": ("squad_name", T.SQUAD, {"min_count": 1.0}),
+}
+TARGET_FIELDS = {"structure_name", "structure_name_either", "structure_name_or", "required_structure_name",
+                 "research_name", "research_name_either", "research_name_or", "global_addon_name", "addon_name",
+                 "squad_name"}
+REQ_LABEL = {"required_structure": "edificio", "required_research": "investigación",
+             "global_required_addon": "addon (en cualquier edificio)", "local_required_addon": "addon (en este edificio)",
+             "required_squad": "squad"}
+
+
+def ref_for(path: str, like: str | None = None) -> str:
+    """'attrib/sbps/races/x/y.rgd' → 'sbps\\\\races\\\\x\\\\y.lua'. Con `like`, misma extensión que esa referencia."""
+    p = vpaths.normalize(path).removeprefix("attrib/")
+    ext = ".rgd" if like and like.lower().endswith(".rgd") else ".lua"
+    return re.sub(r"\.rgd$", ext, p).replace("/", "\\")
+
+
+@dataclass
+class Change:
+    description: str
+    path: str
+    operations: list[Operation]
+
+
+@dataclass
+class TreeEditSession:
+    index: Index
+    tree: T.TechTree
+    files: dict[str, RgdFile] = field(default_factory=dict)
+    originals: dict[str, str] = field(default_factory=dict)   # ruta → nombre original (mayúsculas)
+    changes: list[Change] = field(default_factory=list)
+
+    # ------------------------------------------------------------ archivos
+
+    def _rgd(self, path: str) -> RgdFile:
+        if path not in self.files:
+            e = self.index.winner(path)
+            if e is None:
+                raise DawnToolError(f"{path} no existe.")
+            self.files[path] = RgdFile.parse(e.read(), source=path)
+            self.originals[path] = e.original
+        return self.files[path]
+
+    def _fijar(self, path: str, campo: str, valor: object, ops: list[Operation]) -> None:
+        rgd = self._rgd(path)
+        antes = get_field(rgd.root, campo)
+        if isinstance(antes, RgdTable):
+            raise DawnToolError(f"{campo} es una tabla, no un valor.")
+        set_field(rgd.root, campo, valor)
+        ops.append(Operation(path, "fijar", campo, valor, antes, valor))
+
+    def _table(self, path: str, campo: str) -> RgdTable | None:
+        t = get_field(self._rgd(path).root, campo)
+        return t if isinstance(t, RgdTable) else None
+
+    # ------------------------------------------------------------ producción
+
+    def add_production(self, building: str, item: str) -> Change:
+        b, n = self.tree.nodes.get(building), self.tree.nodes.get(item)
+        if b is None or b.kind != T.EDIFICIO:
+            raise DawnToolError(f"{building} no es un edificio del árbol.")
+        if n is None or n.kind not in PRODUCE_TABLE:
+            raise DawnToolError(f"{item} no es un squad, investigación ni addon.")
+        if item in b.produces:
+            raise DawnToolError(f"{self.tree.label(building)} ya produce {self.tree.label(item)}.")
+        tabla, base = PRODUCE_TABLE[n.kind]
+        t = self._table(building, tabla)
+        if t is None:
+            raise DawnToolError(f"{self.tree.label(building)} no tiene la tabla {tabla}: no produce {n.kind}s. "
+                                "Agregarle la extensión entera no está soportado.")
+        usadas = {}
+        for k in range(1, 61):
+            v = get_field(t, f"{base}_{k:02d}")
+            if v is not None:
+                usadas[k] = v
+        libre = next((k for k, v in sorted(usadas.items()) if isinstance(v, str) and not v.strip()), None)
+        if libre is None:
+            libre = max(usadas, default=0) + 1
+        ejemplo = next((v for v in usadas.values() if isinstance(v, str) and v.strip()), None)
+        ops: list[Operation] = []
+        self._fijar(building, f"{tabla}/{base}_{libre:02d}", ref_for(item, ejemplo), ops)
+        b.produces.append(item)
+        n.produced_by.append(building)
+        ch = Change(f"{self.tree.label(building)} produce {self.tree.label(item)}", building, ops)
+        self.changes.append(ch)
+        return ch
+
+    def remove_production(self, building: str, item: str) -> Change:
+        b, n = self.tree.nodes.get(building), self.tree.nodes.get(item)
+        if b is None or n is None or item not in b.produces:
+            raise DawnToolError("Ese edificio no produce eso.")
+        tabla, base = PRODUCE_TABLE[n.kind]
+        t = self._table(building, tabla)
+        ops: list[Operation] = []
+        for k in range(1, 61):
+            v = get_field(t, f"{base}_{k:02d}") if t is not None else None
+            if isinstance(v, str) and v.strip() and _same_target(v, item):
+                self._fijar(building, f"{tabla}/{base}_{k:02d}", "", ops)
+        if not ops:
+            raise DawnToolError(f"No se encontró {self.tree.label(item)} en la tabla de {self.tree.label(building)}.")
+        b.produces.remove(item)
+        if building in n.produced_by:
+            n.produced_by.remove(building)
+        ch = Change(f"{self.tree.label(building)} deja de producir {self.tree.label(item)}", building, ops)
+        self.changes.append(ch)
+        return ch
+
+    # ------------------------------------------------------------ requisitos
+
+    def _req_root(self, node: str) -> str:
+        n = self.tree.nodes.get(node)
+        if n is None:
+            raise DawnToolError(f"{node} no está en el árbol.")
+        return REQ_ROOT[n.kind]
+
+    def requirement_slots(self, node: str) -> list[tuple[int, str, RgdTable]]:
+        """(N, tipo, tabla) de cada `required_N` del nodo, en orden."""
+        t = self._table(node, self._req_root(node))
+        out = []
+        if t is None:
+            return out
+        for k in range(1, 41):
+            r = get_field(t, f"required_{k}")
+            if isinstance(r, RgdTable):
+                ref = get_field(r, "$REF")
+                tipo = vpaths.name(vpaths.normalize(ref)).removesuffix(".lua") if isinstance(ref, str) and ref else "?"
+                out.append((k, tipo, r))
+        return out
+
+    def set_requirement_target(self, node: str, slot: int, target: str) -> Change:
+        tipo = dict((k, t) for k, t, _r in self.requirement_slots(node)).get(slot)
+        if tipo not in REQ_TYPES:
+            raise DawnToolError(f"El requisito {slot} es de tipo «{tipo}»: solo se cambia el destino de "
+                                f"{', '.join(REQ_LABEL[t] for t in REQ_TYPES)}.")
+        campo, kind, _defaults = REQ_TYPES[tipo]
+        n = self.tree.nodes.get(target)
+        if n is None or n.kind != kind:
+            raise DawnToolError(f"El requisito pide un {kind} y {target} no lo es.")
+        root = self._req_root(node)
+        viejo = get_field(self._rgd(node).root, f"{root}/required_{slot}/{campo}")
+        ops: list[Operation] = []
+        self._fijar(node, f"{root}/required_{slot}/{campo}", ref_for(target, viejo if isinstance(viejo, str)
+                                                                     else None), ops)
+        ch = Change(f"{self.tree.label(node)}: el requisito {slot} pasa a ser {self.tree.label(target)}", node, ops)
+        self.changes.append(ch)
+        return ch
+
+    def remove_requirement(self, node: str, slot: int) -> Change:
+        if slot not in {k for k, t, _r in self.requirement_slots(node) if t != "required_none"}:
+            raise DawnToolError(f"No hay un requisito {slot} que quitar.")
+        ops: list[Operation] = []
+        self._fijar(node, f"{self._req_root(node)}/required_{slot}/$REF", NONE_REF, ops)
+        ch = Change(f"{self.tree.label(node)}: se quita el requisito {slot}", node, ops)
+        self.changes.append(ch)
+        return ch
+
+    def add_requirement(self, node: str, tipo: str, target: str) -> Change:
+        if tipo not in REQ_TYPES:
+            raise DawnToolError(f"Tipo de requisito desconocido: {tipo}.")
+        campo, kind, defaults = REQ_TYPES[tipo]
+        n = self.tree.nodes.get(target)
+        if n is None or n.kind != kind:
+            raise DawnToolError(f"Un requisito de {REQ_LABEL[tipo]} tiene que apuntar a un {kind}.")
+        libres = [k for k, t, _r in self.requirement_slots(node) if t == "required_none"]
+        if not libres:
+            raise DawnToolError(f"{self.tree.label(node)} no tiene ranuras de requisito libres (required_N con "
+                                "required_none). Quita uno antes.")
+        k = libres[0]
+        base = f"{self._req_root(node)}/required_{k}"
+        ops: list[Operation] = []
+        self._fijar(node, f"{base}/$REF", f"requirements\\{tipo}.lua", ops)
+        self._fijar(node, f"{base}/{campo}", ref_for(target), ops)
+        # una ranura reusada puede traer el destino de un requisito anterior de otro tipo: se vacía
+        for otro in TARGET_FIELDS - {campo}:
+            v = get_field(self._rgd(node).root, f"{base}/{otro}")
+            if isinstance(v, str) and v.strip():
+                self._fijar(node, f"{base}/{otro}", "", ops)
+        for c, v in defaults.items():
+            if get_field(self._rgd(node).root, f"{base}/{c}") is None:
+                self._fijar(node, f"{base}/{c}", v, ops)
+        if get_field(self._rgd(node).root, f"{base}/is_display_requirement") is None:
+            self._fijar(node, f"{base}/is_display_requirement", True, ops)
+        ch = Change(f"{self.tree.label(node)}: nuevo requisito de {REQ_LABEL[tipo]} {self.tree.label(target)}",
+                    node, ops)
+        self.changes.append(ch)
+        return ch
+
+    # ------------------------------------------------------------ guardar
+
+    def plan(self, patch):
+        """Plan que escribe en el parche los archivos cambiados y una receta con todas las operaciones."""
+        if not self.changes:
+            raise DawnToolError("No hay cambios en el árbol.")
+        desc = (self.changes[0].description if len(self.changes) == 1
+                else f"Árbol tecnológico: {len(self.changes)} cambios")
+        plan = patch.plan(desc)
+        for path, rgd in self.files.items():
+            if any(c.path == path for c in self.changes):
+                plan.write(patch.data_rel(self.originals[path]), rgd.to_bytes())
+        ops = [o for c in self.changes for o in c.operations]
+        book = RecipeBook.load(patch.recipes_path, patch.base)
+        plan.write(patch.recipes_path.name, book.with_recipe(new_recipe(desc, "árbol tecnológico", ops)).to_bytes())
+        return plan
+
+
+def _same_target(ref: str, path: str) -> bool:
+    try:
+        r = vpaths.normalize(ref)
+    except ValueError:
+        return False
+    r = re.sub(r"\.(lua|rgd)$", "", r)
+    p = vpaths.normalize(path).removeprefix("attrib/").removesuffix(".rgd")
+    return r == p or vpaths.name(r) == vpaths.name(p)

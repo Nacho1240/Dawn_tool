@@ -1,6 +1,9 @@
 """Árbol tecnológico (herramienta 9)."""
 
+import pytest
+
 import synth
+from dawn_tool.errors import DawnToolError
 from dawn_tool.formats.rgd import RgdFile, RgdTable
 from dawn_tool.index.indexer import Index
 from dawn_tool.index.resolver import resolve
@@ -131,3 +134,77 @@ def test_consola_arbol(tmp_path, monkeypatch, capsys):
     assert cli.main(["arbol", "orden"]) == 1
     out = capsys.readouterr().out
     assert "2 no, 3 de campaña, invocadas o sin usar" in out and "orden_templo" in out
+
+
+# ===================================================================== editor
+
+def _parche(tmp_path):
+    from dawn_tool.patch import PatchMod
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": MOD})
+    PatchMod(g, "MiMod").plan_create().apply(backup_root=tmp_path / "resp")
+    idx = Index.build(resolve(g, "DawnTool_MiMod"))
+    return g, idx, PatchMod.for_index(idx)
+
+
+def test_editar_el_arbol_y_guardar_en_el_parche(tmp_path):
+    from dawn_tool.formats.rgd import RgdFile as R
+    from dawn_tool.patch import RecipeBook, plan_reapply
+    from dawn_tool.tech.edit import TreeEditSession
+    g, idx, patch = _parche(tmp_path)
+    tr = T.build(idx)
+    s = TreeEditSession(idx, tr)
+    templo = "attrib/ebps/races/orden/structures/orden_templo.rgd"
+    cuartel = "attrib/ebps/races/orden/structures/orden_cuartel.rgd"
+    heroe = "attrib/sbps/races/orden/orden_squad_heroe.rgd"
+    granadas = "attrib/research/orden_granadas.rgd"
+    # el templo pide una investigación que nadie tiene: se cambia por una que sí
+    [(k, tipo, _t), *_resto] = [x for x in s.requirement_slots(templo) if x[1] != "required_none"]
+    assert (k, tipo) == (1, "required_research")
+    s.set_requirement_target(templo, 1, granadas)
+    s.add_production(cuartel, heroe)                       # el cuartel también entrena al héroe
+    marine = "attrib/sbps/races/orden/orden_squad_marine.rgd"
+    s.remove_requirement(marine, 1)                        # ya no pide el addon
+    s.add_requirement(marine, "required_research", granadas)   # en la primera ranura vacía
+    with pytest.raises(DawnToolError, match="ya produce"):
+        s.add_production(cuartel, heroe)
+    plan = s.plan(patch)
+    assert {p.rel for p in plan.preview()} == {
+        "Data/attrib/ebps/races/orden/structures/orden_templo.rgd",
+        "Data/attrib/ebps/races/orden/structures/orden_cuartel.rgd",
+        "Data/attrib/sbps/races/orden/orden_squad_marine.rgd", "recetas.json"}
+    plan.apply(backup_root=tmp_path / "resp")
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    raw = R.parse(i2.read(cuartel)).root["spawner_ext"]["squad_table"]
+    assert raw["squad_03"] == "sbps\\races\\orden\\orden_squad_heroe.lua"   # tras las dos que ya tenía
+    t2 = T.build(i2)
+    ok, malos = t2.reachable("orden")
+    assert templo in ok and heroe in ok
+    reqs = t2.nodes[marine].requires
+    # la ranura 1 quedó libre al quitar el addon, y ahí va el requisito nuevo
+    assert [r.kind for r in reqs] == ["required_research", "required_squad_cap"]
+    assert reqs[0].targets == [granadas] and not reqs[0].negated
+    [receta] = RecipeBook.load(patch.recipes_path).recetas
+    assert receta.origen == "árbol tecnológico" and all(o.op == "fijar" for o in receta.operaciones)
+    rp = plan_reapply(i2, patch, RecipeBook.load(patch.recipes_path))
+    assert not rp.skipped
+    s2 = TreeEditSession(i2, t2)
+    s2.remove_production(cuartel, heroe)
+    assert s2.changes[0].operations[0].valor == ""
+    i2.close()
+
+
+def test_sin_ranuras_libres_y_tipos(tmp_path):
+    from dawn_tool.tech.edit import TreeEditSession
+    g, idx, patch = _parche(tmp_path)
+    s = TreeEditSession(idx, T.build(idx))
+    hq = "attrib/ebps/races/orden/structures/orden_hq.rgd"
+    with pytest.raises(DawnToolError, match="no tiene ranuras"):
+        s.add_requirement(hq, "required_research", "attrib/research/orden_secreto.rgd")   # el hq no tiene tabla
+    with pytest.raises(DawnToolError, match="tiene que apuntar"):
+        s.add_requirement("attrib/sbps/races/orden/orden_squad_marine.rgd", "required_structure",
+                          "attrib/research/orden_secreto.rgd")
+    with pytest.raises(DawnToolError, match="no tiene la tabla"):
+        s.add_production("attrib/ebps/races/orden/structures/orden_torre.rgd",
+                         "attrib/sbps/races/orden/orden_squad_heroe.rgd")
+    with pytest.raises(DawnToolError, match="No hay cambios"):
+        s.plan(patch)

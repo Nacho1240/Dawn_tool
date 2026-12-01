@@ -546,3 +546,56 @@ def test_arbol_tecnologico(app, tmp_path, monkeypatch):
                 if not tab.arbol.topLevelItem(i).isHidden()]
     assert visibles == ["orden_cuartel"]
     win.close()
+
+
+def test_editar_arbol_tecnologico(app, tmp_path, monkeypatch):
+    import test_tech
+    from dawn_tool.gui import patch_tab
+    from dawn_tool.patch import PatchMod
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_tech.MOD})
+    PatchMod(g, "MiMod").plan_create().apply()
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    respuestas = []
+
+    def elegir(_p, _t, _l, opciones, *_a):
+        quiero = respuestas.pop(0)
+        return next(o for o in opciones if o.startswith(quiero)), True
+
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", elegir)
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    tab = win.tab_arbol
+    tab._calcular()
+    _esperar(app, lambda: tab.tree is not None)
+    _fin_tareas(app)
+
+    def seleccionar(texto):
+        for i in range(tab.arbol.topLevelItemCount()):
+            it = tab.arbol.topLevelItem(i)
+            if it.text(0).startswith(texto):
+                tab.arbol.setCurrentItem(it)
+                return it
+        raise AssertionError(texto)
+
+    seleccionar("orden_cuartel")
+    assert tab.btn_add.isEnabled() and not tab.btn_quitar.isEnabled()
+    respuestas[:] = ["squad", "orden_squad_heroe"]
+    tab._agregar_produccion()
+    assert "1 cambios sin guardar" in tab.lbl_cambios.text()
+    seleccionar("orden_templo")
+    respuestas[:] = ["1: investigación", "orden_granadas"]
+    tab._cambiar_requisito()
+    assert len(tab.sesion.changes) == 2 and tab.btn_guardar.isEnabled()
+    tab._guardar()
+    _esperar(app, lambda: tab.tree is not None and tab.sesion is not None and not tab.sesion.changes
+             and "attrib/ebps/races/orden/structures/orden_templo.rgd" in tab.ok)
+    _fin_tareas(app)
+    assert tab.cmb.currentData() == "orden"
+    errores = tab.problemas.topLevelItem(0)
+    assert errores.text(0) == "No se pueden conseguir (0)"     # el templo y el héroe ya se consiguen
+    win.close()

@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QSplitter, QTextBrowser, QTreeWidget,
+    QComboBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QSplitter,
+    QTextBrowser, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -64,18 +65,57 @@ class TechTab(QWidget):
         self.problemas.currentItemChanged.connect(lambda cur, _p: self._detalle(cur))
         self.problemas.itemDoubleClicked.connect(self._abrir)
         der.addWidget(self.problemas)
+        abajo = QWidget()
+        av = QVBoxLayout(abajo)
+        av.setContentsMargins(0, 0, 0, 0)
         self.txt = QTextBrowser()
-        der.addWidget(self.txt)
+        av.addWidget(self.txt, 1)
+        fila = QHBoxLayout()
+        self.btn_add = QPushButton("Agregar a este edificio…")
+        self.btn_add.clicked.connect(self._agregar_produccion)
+        self.btn_quitar = QPushButton("Quitar de su edificio")
+        self.btn_quitar.clicked.connect(self._quitar_produccion)
+        self.btn_req_add = QPushButton("Agregar requisito…")
+        self.btn_req_add.clicked.connect(self._agregar_requisito)
+        self.btn_req_cambiar = QPushButton("Cambiar requisito…")
+        self.btn_req_cambiar.clicked.connect(self._cambiar_requisito)
+        self.btn_req_quitar = QPushButton("Quitar requisito…")
+        self.btn_req_quitar.clicked.connect(self._quitar_requisito)
+        for b in (self.btn_add, self.btn_quitar, self.btn_req_add, self.btn_req_cambiar, self.btn_req_quitar):
+            b.setEnabled(False)
+            fila.addWidget(b)
+        av.addLayout(fila)
+        fila = QHBoxLayout()
+        self.lbl_cambios = QLabel("Sin cambios pendientes.")
+        self.lbl_cambios.setWordWrap(True)
+        fila.addWidget(self.lbl_cambios, 1)
+        self.btn_guardar = QPushButton("Guardar los cambios en el parche…")
+        self.btn_guardar.setEnabled(False)
+        self.btn_guardar.clicked.connect(self._guardar)
+        fila.addWidget(self.btn_guardar)
+        self.btn_descartar = QPushButton("Descartar")
+        self.btn_descartar.setEnabled(False)
+        self.btn_descartar.clicked.connect(self._descartar)
+        fila.addWidget(self.btn_descartar)
+        av.addLayout(fila)
+        der.addWidget(abajo)
         split.addWidget(der)
         split.setSizes([600, 600])
         v.addWidget(split, 1)
 
     def cargar(self) -> None:
         self.tree = None
+        self.sesion = None
+        raza = self.cmb.currentData()
         self.cmb.clear()
         self.arbol.clear()
         self.problemas.clear()
         self.lbl.setText("Calcula el árbol para ver qué produce cada edificio y qué no se puede conseguir.")
+        self._cambios()
+        if getattr(self, "_recalcular", False) and self.win.index is not None:
+            self._recalcular = False
+            self._raza_tras_calcular = raza
+            self._calcular()
 
     def _calcular(self) -> None:
         idx = self.win.index
@@ -85,14 +125,21 @@ class TechTab(QWidget):
         self.btn.setEnabled(False)
 
         def fin(tr) -> None:
+            from dawn_tool.tech.edit import TreeEditSession
             self.btn.setEnabled(True)
             self.tree = tr
+            self.sesion = TreeEditSession(idx, tr)
             self.cmb.blockSignals(True)
             self.cmb.clear()
             for race in sorted(tr.races):
                 self.cmb.addItem(race, race)
+            antes = getattr(self, "_raza_tras_calcular", None)
+            if antes and self.cmb.findData(antes) >= 0:
+                self.cmb.setCurrentIndex(self.cmb.findData(antes))
+            self._raza_tras_calcular = None
             self.cmb.blockSignals(False)
             self._mostrar()
+            self._cambios()
 
         self.win._correr(lambda p: T.build(idx, load_texts(idx.resolved), progress=p), fin,
                          "Calculando el árbol tecnológico…")
@@ -167,6 +214,14 @@ class TechTab(QWidget):
     def _detalle(self, it: QTreeWidgetItem | None) -> None:
         path = it.data(0, _RUTA) if it else None
         tr = self.tree
+        padre = it.parent().data(0, _RUTA) if it is not None and it.parent() is not None and \
+            it.treeWidget() is self.arbol else None
+        self._sel, self._sel_padre = (path if tr and path in tr.nodes else None), padre
+        n = tr.nodes.get(path) if tr and path else None
+        self.btn_add.setEnabled(bool(n) and n.kind == T.EDIFICIO)
+        self.btn_quitar.setEnabled(bool(n) and bool(padre))
+        for b in (self.btn_req_add, self.btn_req_cambiar, self.btn_req_quitar):
+            b.setEnabled(bool(n))
         if not path or tr is None or path not in tr.nodes:
             self.txt.clear()
             return
@@ -195,3 +250,133 @@ class TechTab(QWidget):
         path = it.data(0, _RUTA)
         if isinstance(path, str):
             self.win.ir_a(path)
+
+    # ---------------------------------------------------------------- edición
+
+    def _elegir_nodo(self, titulo: str, kinds: tuple[str, ...], excluir: set[str] = frozenset()) -> str | None:
+        """Lista para elegir un nodo: los de la raza elegida primero, después los demás."""
+        tr, race = self.tree, self.cmb.currentData()
+        nodos = [n for n in tr.nodes.values() if n.kind in kinds and n.path not in excluir]
+        nodos.sort(key=lambda n: (n.race != race, n.race, tr.label(n.path).lower()))
+        etiquetas = [f"{tr.label(n.path)}  [{n.race or '?'} · {_TIPO[n.kind]}]" for n in nodos]
+        if not etiquetas:
+            QMessageBox.information(self, "Dawn Tool", "No hay nada que elegir.")
+            return None
+        elegido, ok = QInputDialog.getItem(self, "Dawn Tool", titulo, etiquetas, 0, True)
+        if not ok or elegido not in etiquetas:
+            return None
+        return nodos[etiquetas.index(elegido)].path
+
+    def _hacer(self, fn, *args) -> None:
+        try:
+            fn(*args)
+        except Exception as e:
+            QMessageBox.warning(self, "Dawn Tool", str(e))
+            return
+        self._cambios()
+        self._mostrar()
+
+    def _agregar_produccion(self) -> None:
+        b = self._sel
+        if not b:
+            return
+        tipo, ok = QInputDialog.getItem(self, "Dawn Tool", "¿Qué agregar al edificio?",
+                                        ["squad", "investigación", "addon"], 0, False)
+        if not ok:
+            return
+        kind = {"squad": T.SQUAD, "investigación": T.INVESTIGACION, "addon": T.ADDON}[tipo]
+        item = self._elegir_nodo(f"{tipo.capitalize()} que producirá {self.tree.label(b)}:", (kind,),
+                                 set(self.tree.nodes[b].produces))
+        if item:
+            self._hacer(self.sesion.add_production, b, item)
+
+    def _quitar_produccion(self) -> None:
+        if self._sel and self._sel_padre:
+            self._hacer(self.sesion.remove_production, self._sel_padre, self._sel)
+
+    def _elegir_requisito(self, titulo: str, solo_editables: bool) -> int | None:
+        from dawn_tool.patch.recipes import get_field
+        from dawn_tool.tech.edit import REQ_LABEL, REQ_TYPES, TARGET_FIELDS
+        slots = [(k, t, r) for k, t, r in self.sesion.requirement_slots(self._sel)
+                 if t not in ("required_none", "?") and (not solo_editables or t in REQ_TYPES)]
+        if not slots:
+            QMessageBox.information(self, "Dawn Tool", "No tiene requisitos que se puedan cambiar así.")
+            return None
+        etiquetas = []
+        for k, t, tabla in slots:   # tal como está en la sesión, con los cambios sin guardar
+            destinos = [v for c in sorted(TARGET_FIELDS) if isinstance(v := get_field(tabla, c), str) and v.strip()]
+            etiquetas.append(f"{k}: {REQ_LABEL.get(t, t)}" + (f" — {', '.join(destinos)}" if destinos else ""))
+        elegido, ok = QInputDialog.getItem(self, "Dawn Tool", titulo, etiquetas, 0, False)
+        return slots[etiquetas.index(elegido)][0] if ok else None
+
+    def _cambiar_requisito(self) -> None:
+        from dawn_tool.tech.edit import REQ_TYPES
+        if not self._sel:
+            return
+        k = self._elegir_requisito("Requisito a cambiar:", True)
+        if k is None:
+            return
+        tipo = dict((x, t) for x, t, _r in self.sesion.requirement_slots(self._sel))[k]
+        destino = self._elegir_nodo("Nuevo destino del requisito:", (REQ_TYPES[tipo][1],))
+        if destino:
+            self._hacer(self.sesion.set_requirement_target, self._sel, k, destino)
+
+    def _quitar_requisito(self) -> None:
+        if not self._sel:
+            return
+        k = self._elegir_requisito("Requisito a quitar:", False)
+        if k is not None:
+            self._hacer(self.sesion.remove_requirement, self._sel, k)
+
+    def _agregar_requisito(self) -> None:
+        from dawn_tool.tech.edit import REQ_LABEL, REQ_TYPES
+        if not self._sel:
+            return
+        tipos = list(REQ_TYPES)
+        elegido, ok = QInputDialog.getItem(self, "Dawn Tool", "Tipo de requisito:",
+                                           [REQ_LABEL[t] for t in tipos], 0, False)
+        if not ok:
+            return
+        tipo = tipos[[REQ_LABEL[t] for t in tipos].index(elegido)]
+        destino = self._elegir_nodo("¿Qué tiene que tener el jugador?", (REQ_TYPES[tipo][1],))
+        if destino:
+            self._hacer(self.sesion.add_requirement, self._sel, tipo, destino)
+
+    def _cambios(self) -> None:
+        s = getattr(self, "sesion", None)
+        n = len(s.changes) if s else 0
+        self.btn_guardar.setEnabled(n > 0)
+        self.btn_descartar.setEnabled(n > 0)
+        if not n:
+            self.lbl_cambios.setText("Sin cambios pendientes.")
+            return
+        lista = "; ".join(c.description for c in s.changes[-5:])
+        self.lbl_cambios.setText(f"{n} cambios sin guardar: {lista}" + (" …" if n > 5 else "") +
+                                 ". Los requisitos cambiados se reflejan en el análisis al guardar.")
+
+    def _descartar(self) -> None:
+        self._recalcular = False
+        idx = self.win.index
+        if idx is None:
+            return
+        self._raza_tras_calcular = self.cmb.currentData()
+        self.sesion = None
+        self._cambios()
+        self._calcular()   # la sesión cambió el árbol en memoria: se vuelve a leer
+
+    def _guardar(self) -> None:
+        if not self.sesion or not self.sesion.changes or not self.win.asegurar_parche():
+            return
+        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        from dawn_tool.patch import PatchMod
+        try:
+            plan = self.sesion.plan(PatchMod.for_index(self.win.index))
+            lineas = [c.description for c in self.sesion.changes] + [""] + preview_lines(plan)
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return
+        if confirmar(self, "Guardar los cambios del árbol",
+                     f"Se escriben {len(self.sesion.changes)} cambios en el mod de parches, con una receta. El mod "
+                     "original no se toca.", lineas):
+            self._recalcular = True
+            self.win.aplicar(plan)

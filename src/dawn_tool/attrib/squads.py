@@ -1,45 +1,20 @@
-"""Squads (sbps) y sus entidades (ebps), y textos .ucs para mostrar nombres.
+"""Squads (sbps) y textos .ucs para mostrar nombres.
 
-Comprobado con 3rd Generation:
-  squad_loadout_ext/trooper_base/type        = 'ebps\\races\\chaos\\troops\\chaos_marine_havoc.lua'
-  squad_leader_ext/leader_N/leader/type      = 'ebps\\...\\chaos_aspiring_champion.lua'
-  squad_ui_ext/ui_info/screen_name_id        = '$18010060'   (ID de .ucs)
-`squad_requirement_ext` también nombra ebps, pero son edificios requeridos: no son miembros.
+Desde la etapa 4, el recorrido squad → miembros está en attrib.unit (modelo
+de unidad compartido). Aquí quedan los textos y nombres antiguos, que ahora
+delegan en ese modelo.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
-from dawn_tool.attrib.damage import weapon_ref_to_path
-from dawn_tool.formats.rgd import body_of, scan
-from dawn_tool.formats.rgd_hash import name_hash
+from dawn_tool.attrib.unit import Member, Unit, UnitModel
 from dawn_tool.formats.ucs import UcsFile
+from dawn_tool.index.cache import DerivedCache
 from dawn_tool.index.indexer import Index
 from dawn_tool.index.resolver import ResolvedMod
 
-_H = {n: name_hash(n) for n in ("squad_loadout_ext", "trooper_base", "type", "squad_leader_ext", "leader",
-                                "squad_ui_ext", "ui_info", "screen_name_id")}
-_LEADERS = {name_hash(f"leader_{i}"): f"leader_{i}" for i in range(1, 17)}
-
-
-@dataclass(frozen=True)
-class Member:
-    role: str          # 'tropa' o 'líder 1'
-    path: str          # 'attrib/ebps/...rgd'
-    exists: bool
-
-
-@dataclass
-class Squad:
-    path: str
-    name_id: str | None = None
-    name: str | None = None
-    members: list[Member] = field(default_factory=list)
-
-    @property
-    def label(self) -> str:
-        return f"{self.name} — {self.path}" if self.name else self.path
+Squad = Unit
+__all__ = ["Member", "Squad", "list_squads", "load_texts", "read_squad", "text_of"]
 
 
 def load_texts(resolved: ResolvedMod) -> dict[int, str]:
@@ -70,34 +45,11 @@ def text_of(texts: dict[int, str], ref: str | None) -> str | None:
         return None
 
 
-def read_squad(index: Index, path: str, texts: dict[int, str] | None = None) -> Squad:
-    sq = Squad(path)
-    for p, t, v in scan(body_of(index.read(path))):
-        if not isinstance(v, str):
-            continue
-        if p == (_H["squad_loadout_ext"], _H["trooper_base"], _H["type"]):
-            role = "tropa"
-        elif len(p) == 4 and p[0] == _H["squad_leader_ext"] and p[1] in _LEADERS and p[2:] == (_H["leader"], _H["type"]):
-            role = "líder " + _LEADERS[p[1]].split("_")[1]
-        elif p == (_H["squad_ui_ext"], _H["ui_info"], _H["screen_name_id"]):
-            sq.name_id = v
-            continue
-        else:
-            continue
-        ep = weapon_ref_to_path(v)
-        if ep:
-            sq.members.append(Member(role, ep, ep in index))
-    sq.members.sort(key=lambda m: (m.role != "tropa", m.role))
-    if texts is not None:
-        sq.name = text_of(texts, sq.name_id)
-    return sq
+def read_squad(index: Index, path: str, texts: dict[int, str] | None = None,
+               cache: DerivedCache | None = None) -> Unit:
+    return UnitModel(index, texts, cache).unit(path)
 
 
-def list_squads(index: Index, texts: dict[int, str] | None = None) -> list[Squad]:
-    out = []
-    for p in index.under("attrib/sbps", ".rgd"):
-        try:
-            out.append(read_squad(index, p, texts))
-        except Exception:
-            out.append(Squad(p))
-    return out
+def list_squads(index: Index, texts: dict[int, str] | None = None,
+                cache: DerivedCache | None = None) -> list[Unit]:
+    return UnitModel(index, texts, cache).units()

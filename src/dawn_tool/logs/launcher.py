@@ -45,12 +45,22 @@ def game_running() -> bool:
     return config.GAME_EXE in out.lower()
 
 
+STEAM_GRACE = 60.0   # segundos que se espera a que Steam vuelva a lanzar el juego
+
+
 def run_and_collect(game_dir: Path, mod: str, *, dev: bool = True, nomovies: bool = True,
                     progress: Callable[[str], None] | None = None,
                     popen: Callable[..., subprocess.Popen] = subprocess.Popen,
                     running: Callable[[], bool] = game_running,
-                    poll: float = 2.0) -> Path | None:
-    """Abre el juego, espera a que se cierre y devuelve la copia del log nuevo (o None)."""
+                    poll: float = 2.0, grace: float = STEAM_GRACE,
+                    clock: Callable[[], float] = time.monotonic,
+                    sleep: Callable[[float], None] = time.sleep) -> Path | None:
+    """Abre el juego, espera a que se cierre y devuelve la copia del log nuevo (o None).
+
+    Con Steam abierto, `darkcrusade.exe` termina en el acto y Steam lo vuelve a lanzar unos segundos después
+    (comprobado el 2026-12-01: el módulo de prueba se desinstaló antes de que arrancara el juego). Por eso,
+    si el primer proceso termina sin haber escrito el log, se espera hasta `grace` segundos a que aparezca el
+    juego relanzado, y después a que se cierre."""
     say = progress or (lambda _t: None)
     if running():
         raise ConfigError("Dark Crusade ya está abierto. Ciérralo antes de lanzar la prueba: "
@@ -64,8 +74,19 @@ def run_and_collect(game_dir: Path, mod: str, *, dev: bool = True, nomovies: boo
     say("Juego abierto; se espera a que lo cierres…")
     proc = popen(cmd, cwd=str(game_dir))
     proc.wait()
+
+    def log_cambio() -> bool:
+        actual = store.find_log(game_dir)
+        return actual is not None and (old_mtime is None or actual.stat().st_mtime != old_mtime)
+
+    if not running() and not log_cambio():
+        # el proceso terminó sin jugar: probablemente Steam lo está relanzando
+        say("Esperando a que Steam abra el juego…")
+        fin = clock() + grace
+        while clock() < fin and not running() and not log_cambio():
+            sleep(poll)
     while running():
-        time.sleep(poll)
+        sleep(poll)
     new = store.find_log(game_dir)
     if new is None:
         say("El juego no dejó warnings.log.")

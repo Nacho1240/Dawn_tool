@@ -288,7 +288,33 @@ def test_lanzador_sin_log_nuevo(tmp_path):
     juego = synth.make_game(tmp_path / "juego")
     (juego / "warnings.log").write_text(_log(""), encoding="latin-1")
     assert launcher.run_and_collect(juego, "MiMod", popen=lambda *a, **k: _Proc(juego, False),
-                                    running=lambda: False) is None
+                                    running=lambda: False, grace=0, sleep=lambda _s: None) is None
+
+
+def test_lanzador_espera_a_que_steam_relance_el_juego(tmp_path):
+    # Con Steam abierto, darkcrusade.exe termina en el acto y Steam abre el juego unos segundos después.
+    # Antes, el lanzador creía que el juego ya se había cerrado (y la prueba del paquete se desinstalaba).
+    juego = synth.make_game(tmp_path / "juego")
+    (juego / "warnings.log").write_text(_log("").replace("18:46", "10:00"), encoding="latin-1")
+    t = [0.0]
+    pasos = []
+
+    def running():
+        # cerrado al principio y durante 3 consultas; luego abierto 2; luego cerrado (el jugador salió)
+        pasos.append(t[0])
+        n = len(pasos)
+        if n == 6:   # el juego relanzado escribe su log mientras está abierto
+            (juego / "warnings.log").write_text(_log("") + "nuevo\n", encoding="latin-1")
+            os.utime(juego / "warnings.log", (2e9, 2e9))
+        return 5 <= n <= 6
+
+    def sleep(s):
+        t[0] += 5
+
+    ruta = launcher.run_and_collect(juego, "MiMod", popen=lambda *a, **k: _Proc(juego, False), running=running,
+                                    poll=5, grace=60, clock=lambda: t[0], sleep=sleep)
+    assert ruta is not None and "nuevo" in ruta.read_text(encoding="latin-1")
+    assert t[0] >= 15          # esperó a que apareciera el juego en vez de terminar enseguida
 
 
 def test_game_running_no_falla(monkeypatch):

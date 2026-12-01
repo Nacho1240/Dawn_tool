@@ -131,6 +131,8 @@ def plan_transplant(an: A.Analysis, src: Index, dst: Index, dst_cat, *, prefix: 
         if f.status != A.CHOCA:
             continue
         padre = an.tree.files[f.dep.path].parent
+        if f.dep.path.startswith(D.ICON_OFF):
+            continue        # el ícono gris sigue el nombre del normal (paso 2)
         if f.dep.kind in _RENOMBRABLES and padre.endswith(".rgd") and not f.dep.path.startswith("sound/"):
             nuevo = _free_path(f.dep.path, f"{prefix}_{_stem(f.dep.path)}", ocupado)
             cp.renames[f.dep.path] = nuevo
@@ -138,15 +140,19 @@ def plan_transplant(an: A.Analysis, src: Index, dst: Index, dst_cat, *, prefix: 
         else:
             cp.kept.append(f.dep.path)
     # 2) los hermanos de un renombrado (el .whe y el .lua de un modelo, las variantes de un icono) van con él
+    #    (y el ícono gris de ingame_disabled, con el mismo nombre que el normal)
     for f in copiar:
         p = f.dep.path
         if p in cp.renames or p in cp.kept:
             continue
         for viejo, nuevo in list(cp.renames.items()):
-            if vpaths.parent(p) == vpaths.parent(viejo) and (
+            if vpaths.parent(D.enabled_twin(p)) == vpaths.parent(viejo) and (
                     _stem(p) == _stem(viejo) or _stem(p).startswith(_stem(viejo) + "__")):
                 cp.renames[p] = _renamed(p, _stem(nuevo) + _stem(p)[len(_stem(viejo)):])
                 break
+        else:
+            if f.status == A.CHOCA and p.startswith(D.ICON_OFF):
+                cp.kept.append(p)
     for f in copiar:
         if f.dep.path not in cp.kept:
             cp.files.append((f.dep.path, cp.renames.get(f.dep.path, f.dep.path)))
@@ -321,6 +327,7 @@ def build_plan(cp: CopyPlan, patch, dst_cat=None, *, label=None, production: lis
         def broken(target):
             return target is None or (target not in cp.dst and target not in copiados)
     cp.dropped = []
+    pendientes: dict[str, tuple[str, bytes]] = {}    # ruta → (nombre en el parche, datos); se escriben al final
     for s, d in cp.files:
         e = cp.src.winner(s)
         if e is None:
@@ -340,7 +347,7 @@ def build_plan(cp: CopyPlan, patch, dst_cat=None, *, label=None, production: lis
                         for fp, a, b in cambios]
         if not cp.clone:
             ops.append(Operation(d, "traer", valor=f"{cp.src.resolved.name}:{s}"))
-        plan.write(patch.data_rel(nombre), data)
+        pendientes[d] = (nombre, data)
     # sin los _default de cada carpeta de sonido, el juego hace un pitido en vez de cada sonido
     for ruta, data in patch.missing_sound_defaults(cp.dst, [d for _s, d in cp.files], fallback=cp.src):
         plan.write(patch.data_rel(ruta), data)
@@ -357,16 +364,25 @@ def build_plan(cp: CopyPlan, patch, dst_cat=None, *, label=None, production: lis
         from dawn_tool.tech import tree as T
         from dawn_tool.tech.edit import TreeEditSession
         sesion = TreeEditSession(cp.dst, T.build(cp.dst))
+        for d, (nombre, data) in pendientes.items():    # para revisar el botón de lo que se trae
+            if d.startswith(("attrib/sbps/", "attrib/ebps/", "attrib/research/", "attrib/addons/")):
+                sesion.preload(d, nombre, data)
         for edificio, unidad in production:
             kind = T.SQUAD if unidad.startswith("attrib/sbps/") else None
             if kind is None:
                 raise DawnToolError("Solo se puede agregar un squad al menú de un edificio.")
             sesion.tree.nodes.setdefault(unidad, T.Node(unidad, kind, race_of(unidad)))
             sesion.add_production(edificio, unidad)
-        for path, rgd in sesion.files.items():
-            plan.write(patch.data_rel(sesion.originals[path]), rgd.to_bytes())
-        ops += [o for c in sesion.changes for o in c.operations]
+        for path in sesion.changed_files():
+            if path in pendientes:
+                pendientes[path] = (pendientes[path][0], sesion.files[path].to_bytes())
+            else:
+                plan.write(patch.data_rel(sesion.originals[path]), sesion.files[path].to_bytes())
+        # en un trasplante, el cambio en un archivo traído ya va en el archivo (la receta «traer» lo cubre)
+        ops += [o for c in sesion.changes for o in c.operations if cp.clone or o.archivo not in pendientes]
         descripcion += "; " + "; ".join(c.description for c in sesion.changes)
+    for nombre, data in pendientes.values():
+        plan.write(patch.data_rel(nombre), data)
     book = RecipeBook.load(patch.recipes_path, patch.base)
     origen = "clonado" if cp.clone else "trasplante"
     plan.write(patch.recipes_path.name, book.with_recipe(new_recipe(descripcion, origen, ops)).to_bytes())

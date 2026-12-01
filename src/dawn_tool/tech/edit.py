@@ -37,6 +37,9 @@ PRODUCE_TABLE = {T.SQUAD: ("spawner_ext/squad_table", "squad"),
 REQ_ROOT = {T.EDIFICIO: "requirement_ext/requirements", T.SQUAD: "squad_requirement_ext/requirements",
             T.INVESTIGACION: "requirements", T.ADDON: "requirements"}
 NONE_REF = "requirements\\required_none.lua"
+# Botones del menú de un edificio por tipo: en 3rd Generation el ui_index_hint de las unidades llega a 12
+# (18 edificios lo usan) y nunca pasa de ahí. [probable: no se probó qué hace el juego con un 13]
+BUTTONS = 12
 
 # Tipos de requisito que se pueden agregar: campo del destino, tipo de nodo y los demás campos con sus
 # valores más comunes en 3rd Generation (ver docs/REFERENCIA.md, «Árbol tecnológico»).
@@ -95,6 +98,22 @@ class TreeEditSession:
             self.originals[path] = e.original
         return self.files[path]
 
+    def preload(self, path: str, original: str, data: bytes) -> None:
+        """Un archivo que todavía no está en el índice (lo trae un trasplante en el mismo plan)."""
+        self.files[path] = RgdFile.parse(data, source=path)
+        self.originals[path] = original
+
+    def _peek(self, path: str) -> RgdFile | None:
+        """Leer sin marcar el archivo para escribir."""
+        if path in self.files:
+            return self.files[path]
+        e = self.index.winner(path)
+        return RgdFile.parse(e.read(), source=path) if e is not None else None
+
+    def changed_files(self) -> list[str]:
+        """Los archivos con alguna operación, en orden."""
+        return list(dict.fromkeys(o.archivo for c in self.changes for o in c.operations))
+
     def _fijar(self, path: str, campo: str, valor: object, ops: list[Operation]) -> None:
         rgd = self._rgd(path)
         antes = get_field(rgd.root, campo)
@@ -132,12 +151,84 @@ class TreeEditSession:
             libre = max(usadas, default=0) + 1
         ejemplo = next((v for v in usadas.values() if isinstance(v, str) and v.strip()), None)
         ops: list[Operation] = []
+        boton = self._free_button(b, n)     # revisa antes de cambiar nada: puede no haber espacio
         self._fijar(building, f"{tabla}/{base}_{libre:02d}", ref_for(item, ejemplo), ops)
+        desc = f"{self.tree.label(building)} produce {self.tree.label(item)}"
+        if boton is not None:
+            path, campo, antes, nuevo = boton
+            self._fijar(path, campo, float(nuevo), ops)
+            desc += (f" (botón {nuevo}: el {int(antes)} ya lo usa otra cosa del edificio)" if antes
+                     else f" (botón {nuevo})")
         b.produces.append(item)
         n.produced_by.append(building)
-        ch = Change(f"{self.tree.label(building)} produce {self.tree.label(item)}", building, ops)
+        ch = Change(desc, building, ops)
         self.changes.append(ch)
         return ch
+
+    # ------------------------------------------------------------ posición del botón
+
+    def fix_button(self, building: str, item: str) -> Change | None:
+        """Para algo que el edificio ya produce: si su botón es el de otra cosa del edificio, lo pasa al primero
+        libre. None si no hacía falta."""
+        b, n = self.tree.nodes.get(building), self.tree.nodes.get(item)
+        if b is None or n is None or item not in b.produces:
+            raise DawnToolError("Ese edificio no produce eso.")
+        boton = self._free_button(b, n)
+        if boton is None:
+            return None
+        path, campo, antes, nuevo = boton
+        ops: list[Operation] = []
+        self._fijar(path, campo, float(nuevo), ops)
+        ch = Change(f"{self.tree.label(item)} pasa al botón {nuevo} en {self.tree.label(building)}"
+                    + (f" (el {antes} ya lo usaba otra cosa)" if antes else ""), building, ops)
+        self.changes.append(ch)
+        return ch
+
+    def _button_field(self, node: str) -> tuple[str, str] | None:
+        """(archivo, campo) del `ui_index_hint` de algo que produce un edificio: el de la entidad del squad,
+        o el de la investigación o el addon."""
+        n = self.tree.nodes.get(node)
+        if n is None:
+            return None
+        if n.kind != T.SQUAD:
+            return node, "ui_index_hint"
+        sq = self._peek(node)
+        e = get_field(sq.root, "squad_loadout_ext/trooper_base/type") if sq is not None else None
+        if not isinstance(e, str) or not e.strip():
+            return None
+        try:
+            ent = "attrib/" + re.sub(r"\.lua$", ".rgd", vpaths.normalize(e).removeprefix("attrib/"))
+        except ValueError:
+            return None
+        return (ent, "ui_ext/ui_index_hint") if self._peek(ent) is not None else None
+
+    def _button(self, node: str) -> int:
+        loc = self._button_field(node)
+        if loc is None:
+            return 0
+        f = self._peek(loc[0])
+        v = get_field(f.root, loc[1]) if f is not None else None
+        return int(v) if isinstance(v, (int, float)) and v > 0 else 0
+
+    def _free_button(self, b: T.Node, n: T.Node) -> tuple[str, str, int, int] | None:
+        """El botón de lo que se agrega no puede ser el de otra cosa del mismo tipo del edificio: con dos en
+        la misma posición se ve uno solo (el Thunderhawk agregado a inquisition_watch no apareció: tenía el
+        botón 1, el de las Tropas de Choque). Devuelve (archivo, campo, botón anterior, botón nuevo), o None
+        si el que tiene sirve. En 3rd Generation un edificio usa hasta BUTTONS botones por tipo."""
+        loc = self._button_field(n.path)
+        if loc is None:
+            return None
+        usados = {self._button(o) for o in b.produces
+                  if o != n.path and o in self.tree.nodes and self.tree.nodes[o].kind == n.kind} - {0}
+        actual = self._button(n.path)
+        if actual and actual not in usados:
+            return None
+        libres = [k for k in range(1, BUTTONS + 1) if k not in usados]
+        if not libres:
+            raise DawnToolError(f"{self.tree.label(b.path)} ya usa sus {BUTTONS} botones de {n.kind}: "
+                                f"{self.tree.label(n.path)} no tendría dónde aparecer. Quita algo de ese edificio "
+                                "antes.")
+        return loc[0], loc[1], actual, libres[0]
 
     def remove_production(self, building: str, item: str) -> Change:
         b, n = self.tree.nodes.get(building), self.tree.nodes.get(item)
@@ -320,9 +411,8 @@ class TreeEditSession:
         desc = (self.changes[0].description if len(self.changes) == 1
                 else f"Árbol tecnológico: {len(self.changes)} cambios")
         plan = patch.plan(desc)
-        for path, rgd in self.files.items():
-            if any(c.path == path for c in self.changes):
-                plan.write(patch.data_rel(self.originals[path]), rgd.to_bytes())
+        for path in self.changed_files():
+            plan.write(patch.data_rel(self.originals[path]), self.files[path].to_bytes())
         ops = [o for c in self.changes for o in c.operations]
         book = RecipeBook.load(patch.recipes_path, patch.base)
         plan.write(patch.recipes_path.name, book.with_recipe(new_recipe(desc, "árbol tecnológico", ops)).to_bytes())

@@ -303,7 +303,24 @@ def resolve_value(finder: "_Finder", fp: tuple[int, ...], v: str, race: str) -> 
     for t in hits:
         if t.startswith("art/ui/") and t.endswith((".tga", ".dds")):
             out += finder.starting(t[:-4] + "__")   # iconos por arma: x__chaos_flamer.tga
+            if t.startswith(ICON_ON):
+                # la versión gris que usa el botón cuando no se puede pulsar; sin ella, un cuadro morado
+                apagado = disabled_twin(t)
+                out += [x for x in [apagado] if x in finder.index] + finder.starting(apagado[:-4] + "__")
     return (REF, out) if out else (MISSING, [])
+
+
+ICON_ON, ICON_OFF = "art/ui/ingame/", "art/ui/ingame_disabled/"
+
+
+def disabled_twin(path: str) -> str:
+    """`art/ui/ingame/x.tga` → `art/ui/ingame_disabled/x.tga`."""
+    return ICON_OFF + path[len(ICON_ON):] if path.startswith(ICON_ON) else path
+
+
+def enabled_twin(path: str) -> str:
+    """`art/ui/ingame_disabled/x.tga` → `art/ui/ingame/x.tga`."""
+    return ICON_ON + path[len(ICON_OFF):] if path.startswith(ICON_OFF) else path
 
 
 def _follow_rgd(p: str, data: bytes, tree: DepTree, finder: _Finder, add, lab, race: str) -> None:

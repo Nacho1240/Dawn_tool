@@ -184,13 +184,47 @@ class PatchMod:
                     out.append((ruta, e.read()))
         return out
 
+    def missing_disabled_icons(self, index: Index) -> list[tuple[str, bytes]]:
+        """Íconos de `art/ui/ingame` del parche sin su versión gris (`art/ui/ingame_disabled`, la que usa el
+        botón cuando no se puede pulsar) en ningún módulo: el botón queda como un cuadro morado (comprobado
+        el 2026-12-01 al cambiar el arma del Venerable trasplantado). La versión gris se busca suelta en los
+        mods de los que se trajeron archivos (operaciones `traer` de las recetas)."""
+        from dawn_tool.patch.recipes import RecipeBook
+        raiz = self.data / "art" / "ui" / "ingame"
+        if not raiz.is_dir():
+            return []
+        try:
+            book = RecipeBook.load(self.recipes_path, self.base)
+        except DawnToolError:
+            return []
+        mods = sorted({str(o.valor).split(":", 1)[0] for _r, o in book.operations()
+                       if o.op == "traer" and ":" in str(o.valor)})
+        out = []
+        for p in sorted(raiz.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(raiz).as_posix().lower()
+            ruta = f"art/ui/ingame_disabled/{rel}"
+            if index.versions(ruta) or (self.data / ruta).is_file():
+                continue
+            for m in mods:
+                f = self.game_dir / m / "Data" / ruta
+                if f.is_file():
+                    out.append((ruta, f.read_bytes()))
+                    break
+        return out
+
+    def missing_files(self, index: Index) -> list[tuple[str, bytes]]:
+        """Archivos que le faltan al parche para que el juego use bien lo que tiene (sonido e íconos)."""
+        return self.missing_sound_defaults(index) + self.missing_disabled_icons(index)
+
     def needs_repair(self, index: Index | None = None) -> bool:
-        """¿Hay algo que reparar? El .module de una versión anterior y, con `index`, los `_default` de sonido."""
-        return self.module_outdated() or (index is not None and bool(self.missing_sound_defaults(index)))
+        """¿Hay algo que reparar? El .module de una versión anterior y, con `index`, archivos que faltan."""
+        return self.module_outdated() or (index is not None and bool(self.missing_files(index)))
 
     def plan_repair(self, index: Index | None = None) -> ChangePlan:
         """Plan (con vista previa y deshacer) que reescribe el .module del parche con el formato actual y, con
-        `index`, agrega los `_default` de sonido que falten."""
+        `index`, agrega los archivos que falten (`missing_files`)."""
         p = find_module_file(self.game_dir, self.name)
         if p is None:
             raise DawnToolError(f"No existe {self.name}.module.")
@@ -198,7 +232,7 @@ class PatchMod:
         if self.module_outdated():
             plan.write(p.name, self.module_text().encode("utf-8"))
         if index is not None:
-            for ruta, data in self.missing_sound_defaults(index):
+            for ruta, data in self.missing_files(index):
                 plan.write(f"{self.name}/{self.data_rel(ruta)}", data)
         return plan
 

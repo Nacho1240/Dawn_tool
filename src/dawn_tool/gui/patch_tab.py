@@ -68,7 +68,8 @@ class PatchTab(QWidget):
                                   "parche con su receta y el mod vuelve a como estaba.")
         self.btn_traer.clicked.connect(self._traer)
         self.btn_reparar = QPushButton("Reparar el parche")
-        self.btn_reparar.setToolTip("Reescribe DawnTool_<mod>.module con el formato que el juego acepta y agrega los _default de sonido que falten")
+        self.btn_reparar.setToolTip("Reescribe DawnTool_<mod>.module con el formato que el juego acepta y agrega "
+                                    "los archivos que falten: _default de sonido e íconos grises")
         self.btn_reparar.clicked.connect(self._reparar)
         self.btn_reparar.setVisible(False)
         for b in (self.btn_crear, self.btn_reaplicar, self.btn_traer, self.btn_reparar):
@@ -104,7 +105,8 @@ class PatchTab(QWidget):
         self.btn_traer.setEnabled(patch is not None)
         modulo_viejo = patch is not None and patch.module_outdated()
         sonido = patch.missing_sound_defaults(idx) if patch is not None and idx is not None else []
-        reparar = modulo_viejo or bool(sonido)
+        iconos = patch.missing_disabled_icons(idx) if patch is not None and idx is not None else []
+        reparar = modulo_viejo or bool(sonido) or bool(iconos)
         self.btn_reparar.setVisible(reparar)
         if idx is None:
             self.lbl.setText("Abre un mod.")
@@ -129,7 +131,10 @@ class PatchTab(QWidget):
                             "parche».</span>" if modulo_viejo else "")
                          + (f"<br><span style='color:#c62828'><b>A las carpetas de sonido del parche les faltan "
                             f"{len(sonido)} archivos _default</b>: en el juego suena un pitido en vez de esos "
-                            "sonidos. Usa «Reparar el parche».</span>" if sonido else ""))
+                            "sonidos. Usa «Reparar el parche».</span>" if sonido else "")
+                         + (f"<br><span style='color:#c62828'><b>A {len(iconos)} íconos del parche les falta su "
+                            "versión gris</b> (art/ui/ingame_disabled): cuando el botón no se puede pulsar, se ve "
+                            "un cuadro morado. Usa «Reparar el parche».</span>" if iconos else ""))
         self.tbl.setRowCount(len(self.book.recetas))
         for row, r in enumerate(reversed(self.book.recetas)):
             for col, v in enumerate([r.fecha.replace("T", " ")[:19], r.descripcion, r.origen, len(r.operaciones)]):
@@ -157,7 +162,8 @@ class PatchTab(QWidget):
             return
         if confirmar(self, "Reparar el parche",
                      f"Se reescribe <b>{patch.name}.module</b> si es de una versión anterior y se agregan los "
-                     "_default de sonido que falten (con respaldo y deshacer). Las recetas no cambian.", lineas):
+                     "archivos que falten: _default de sonido e íconos grises (con respaldo y deshacer). Las "
+                     "recetas no cambian.", lineas):
             self.win.aplicar(plan)
 
     def _reaplicar(self) -> None:

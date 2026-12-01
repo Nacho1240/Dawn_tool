@@ -65,6 +65,7 @@ ORIGEN = {
     "art/ui/ingame/orden_icons/x_icon.tga": b"tga",
     "art/ui/ingame/orden_icons/x_icon__orden_rifle.tga": b"tga",
     "art/ui/ingame/orden_icons/otro_icon.tga": b"tga",
+    "art/ui/ingame_disabled/orden_icons/x_icon.tga": b"tga-gris",
     "sound/speech/races/orden/grito/a.fda": b"fda",
     "sound/speech/races/orden/grito/a.con": b"con",
     "sound/_default.rat": b"rat-origen",
@@ -105,6 +106,7 @@ def test_arbol_de_dependencias_de_un_squad(tmp_path):
         "art/fx/orden_fx/muzzle.lua", "art/fx/orden_fx/humo.dds",
         "art/events/unit_impact_events/orden_hit.events", "sound/races/orden/hit.rat",
         "art/ui/ingame/orden_icons/x_icon.tga", "art/ui/ingame/orden_icons/x_icon__orden_rifle.tga",
+        "art/ui/ingame_disabled/orden_icons/x_icon.tga",
         "sound/speech/races/orden/grito/a.fda", "sound/speech/races/orden/grito/a.con",
     }
     # el $REF de la plantilla del motor no es una dependencia; el requisito no se copia
@@ -215,6 +217,17 @@ def test_trasplante_renombra_lo_que_choca_y_renumera_textos(tmp_path):
     assert (snd / "_default.fda").read_bytes() == b"fda-destino"
     assert (snd / "speech" / "_default.rat").read_bytes() == b"rat-speech-origen"
     assert not PatchMod.for_index(i2).needs_repair(i2)
+    # el ícono gris (el botón cuando no se puede pulsar) va con el normal; sin él, un cuadro morado
+    gris = g / "DawnTool_Destino" / "Data" / "art" / "ui" / "ingame_disabled" / "orden_icons" / "x_icon.tga"
+    assert gris.read_bytes() == b"tga-gris"
+    # un parche anterior sin el ícono gris: «Reparar el parche» lo trae del mod de origen (recetas «traer»)
+    gris.unlink()
+    i2.close()
+    i2 = Index.build(resolve(g, "DawnTool_Destino"))
+    patch = PatchMod.for_index(i2)
+    assert [r for r, _d in patch.missing_disabled_icons(i2)] == ["art/ui/ingame_disabled/orden_icons/x_icon.tga"]
+    patch.plan_repair(i2).apply(backup_root=tmp_path / "resp")
+    assert gris.read_bytes() == b"tga-gris"
     cat2 = TextCatalog.load(resolve(g, "DawnTool_Destino"))
     assert cat2.text(103)[0] == "Escuadra X" and cat2.text(101)[0] == "Rifle" and cat2.text(100)[0] == "Otra cosa"
     for i in (src, dst, i2):

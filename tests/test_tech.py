@@ -309,3 +309,72 @@ def test_sin_ranuras_libres_y_tipos(tmp_path):
                          "attrib/sbps/races/orden/orden_squad_heroe.rgd")
     with pytest.raises(DawnToolError, match="No hay cambios"):
         s.plan(patch)
+
+
+def _con_botones(tmp_path, botones: dict[str, float]):
+    """MOD con el cuartel produciendo squads cuyas entidades tienen esos ui_index_hint."""
+    archivos, squads = dict(MOD[1]), []
+    for nombre, hint in botones.items():
+        archivos[f"Data/attrib/ebps/races/orden/troops/{nombre}.rgd"] = rgd(ui_ext=_t(ui_index_hint=hint))
+        archivos[f"Data/attrib/sbps/races/orden/orden_squad_{nombre}.rgd"] = rgd(squad_loadout_ext=_t(
+            trooper_base=_t(type=f"ebps\\races\\orden\\troops\\{nombre}.lua")))
+        squads.append(f"sbps\\races\\orden\\orden_squad_{nombre}.lua")
+    archivos["Data/attrib/ebps/races/orden/structures/orden_cuartel.rgd"] = edificio(squads=squads)
+    from dawn_tool.patch import PatchMod
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": (MOD[0], archivos)})
+    PatchMod(g, "MiMod").plan_create().apply(backup_root=tmp_path / "resp")
+    idx = Index.build(resolve(g, "DawnTool_MiMod"))
+    return g, idx, PatchMod.for_index(idx)
+
+
+def test_agregar_a_un_edificio_busca_un_boton_libre(tmp_path):
+    # El Thunderhawk agregado a inquisition_watch no apareció: tenía el botón 1, el de las Tropas de Choque
+    from dawn_tool.tech.edit import TreeEditSession
+    g, idx, patch = _con_botones(tmp_path, {"choque": 1.0, "rhino": 2.0, "chimera": 3.0, "thunder": 1.0,
+                                            "propio": 7.0})
+    cuartel = "attrib/ebps/races/orden/structures/orden_cuartel.rgd"
+    # el cuartel no produce thunder ni propio todavía
+    raw = RgdFile.parse(idx.read(cuartel))
+    raw.root["spawner_ext"]["squad_table"]["squad_04"] = ""
+    raw.root["spawner_ext"]["squad_table"]["squad_05"] = ""
+    destino = g / "DawnTool_MiMod" / "Data" / "attrib" / "ebps" / "races" / "orden" / "structures"
+    destino.mkdir(parents=True)
+    (destino / "orden_cuartel.rgd").write_bytes(raw.to_bytes())
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    s = TreeEditSession(i2, T.build(i2))
+    ch = s.add_production(cuartel, "attrib/sbps/races/orden/orden_squad_thunder.rgd")
+    assert "botón 4" in ch.description and "el 1 ya lo usa" in ch.description
+    ent = "attrib/ebps/races/orden/troops/thunder.rgd"
+    assert [(o.archivo, o.campo, o.antes, o.valor) for o in ch.operations if o.archivo == ent] == [
+        (ent, "ui_ext/ui_index_hint", 1.0, 4.0)]
+    # con un botón propio que nadie usa, no se toca
+    ch2 = s.add_production(cuartel, "attrib/sbps/races/orden/orden_squad_propio.rgd")
+    assert [o.archivo for o in ch2.operations] == [cuartel] and "botón" not in ch2.description
+    s.plan(patch).apply(backup_root=tmp_path / "resp")
+    i3 = Index.build(resolve(g, "DawnTool_MiMod"))
+    assert RgdFile.parse(i3.read(ent)).root["ui_ext"]["ui_index_hint"] == 4.0
+    # las entidades que solo se leyeron no se copian al parche
+    assert not (g / "DawnTool_MiMod" / "Data" / "attrib" / "ebps" / "races" / "orden" / "troops" /
+                "choque.rgd").exists()
+    for i in (idx, i2, i3):
+        i.close()
+
+
+def test_sin_botones_libres(tmp_path):
+    from dawn_tool.tech.edit import BUTTONS, TreeEditSession
+    botones = {f"u{k}": float(k) for k in range(1, BUTTONS + 1)}
+    g, idx, patch = _con_botones(tmp_path, botones)
+    archivos_extra = g / "DawnTool_MiMod" / "Data" / "attrib"
+    (archivos_extra / "sbps" / "races" / "orden").mkdir(parents=True)
+    (archivos_extra / "ebps" / "races" / "orden" / "troops").mkdir(parents=True)
+    (archivos_extra / "ebps" / "races" / "orden" / "troops" / "extra.rgd").write_bytes(rgd(ui_ext=_t(ui_index_hint=1.0)))
+    (archivos_extra / "sbps" / "races" / "orden" / "orden_squad_extra.rgd").write_bytes(rgd(squad_loadout_ext=_t(
+        trooper_base=_t(type="ebps\\races\\orden\\troops\\extra.lua"))))
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    s = TreeEditSession(i2, T.build(i2))
+    with pytest.raises(DawnToolError, match=f"sus {BUTTONS} botones"):
+        s.add_production("attrib/ebps/races/orden/structures/orden_cuartel.rgd",
+                         "attrib/sbps/races/orden/orden_squad_extra.rgd")
+    assert not s.changes and not s.changed_files()
+    idx.close()
+    i2.close()

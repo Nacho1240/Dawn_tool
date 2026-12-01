@@ -6,7 +6,8 @@
     dawn-tool indexar                resuelve el mod, muestra sus orígenes y los problemas encontrados
     dawn-tool buscar TEXTO           busca en rutas, campos y valores de RGD y textos
     dawn-tool versiones RUTA         todas las versiones de un archivo y cuál gana
-    dawn-tool errores [LOG]          interpreta warnings.log (el último, o el indicado) con causa y acción
+    dawn-tool diccionario            cuántos campos de los RGD tienen nombre; aprende nombres nuevos
+    dawn-tool errores [LOG]         interpreta warnings.log (el último, o el indicado) con causa y acción
     dawn-tool lanzar                 abre el juego con el mod (-dev -nomovies) y al cerrarlo analiza el log
 """
 
@@ -137,6 +138,30 @@ def _cmd_versiones(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_diccionario(args: argparse.Namespace) -> int:
+    from dawn_tool.index.cache import DerivedCache
+    from dawn_tool.index.coverage import analyze, save_names
+    from dawn_tool.index.dictionary import build_dictionary
+
+    r, idx = _abrir_indice(args)
+    dic = build_dictionary(idx)
+    cache = DerivedCache.for_mod(r.name)
+    cov = analyze(idx, dic, cache)
+    cache.save()
+    print(f"{cov.files} RGD, {cov.hashes} campos distintos: {cov.named} con nombre ({cov.percent:.1f} %).")
+    print(f"Apariciones sin nombre: {cov.unnamed_occurrences:,} de {cov.occurrences:,}.")
+    if cov.learned:
+        p = save_names(cov.learned)
+        print(f"\nAprendidos {len(cov.learned)} nombres (guardados en {p}):")
+        for h, n in sorted(cov.learned.items(), key=lambda x: x[1]):
+            print(f"  0x{h:08x} = {n}")
+    print(f"\nSiguen sin nombre ({len(cov.unknown)}), los más usados primero:")
+    for u in cov.unknown[:args.mostrar]:
+        print(f"  0x{u.hash:08x} {u.count:8,}  {u.context}   ({u.file})")
+    idx.close()
+    return 0
+
+
 def _imprimir_diagnostico(diag, ruido: bool) -> None:
     log = diag.log
     print(f"Log: {log.path}  ({len(log.entries)} entradas"
@@ -232,7 +257,12 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
     v.set_defaults(func=_cmd_versiones)
 
-    e = sub.add_parser("errores", help="interpretar warnings.log: causa y qué hacer")
+    di = sub.add_parser("diccionario", help="cobertura del diccionario de campos y nombres aprendidos")
+    di.add_argument("--mostrar", type=int, default=30, help="cuántos hashes sin nombre listar (30)")
+    di.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    di.set_defaults(func=_cmd_diccionario)
+
+    e = sub.add_parser("errores",help="interpretar warnings.log: causa y qué hacer")
     e.add_argument("log", nargs="?", help="log a revisar (por defecto, el warnings.log actual del juego)")
     e.add_argument("--ruido", action="store_true", help="mostrar también las advertencias normales")
     e.add_argument("--sin-mod", action="store_true", help="no abrir el mod (más rápido, menos detalle)")

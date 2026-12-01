@@ -28,7 +28,7 @@ from typing import Any, Callable
 from dawn_tool import config
 from dawn_tool.vfs.source import Entry
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 Key = tuple[str, str, int, int]
 
 

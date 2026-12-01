@@ -248,3 +248,26 @@ def test_edicion_masiva(app, tmp_path, monkeypatch):
     assert weapon_damage(i2, "attrib/weapon/tyranids_garra.rgd")["max_damage"] == 60.0
     i2.close()
     win.close()
+
+
+def test_dialogo_diccionario(app, tmp_path, monkeypatch):
+    import test_coverage
+    from dawn_tool.formats.rgd_hash import name_hash
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_coverage.MOD})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    win._diccionario()
+    dlg = win._dlg_dic
+    _esperar(app, lambda: dlg.cov is not None)
+    assert dlg.tbl.rowCount() == 1 and "Aprendidos ahora: 4" in dlg.lbl.text()
+    assert win.dic.name_of(name_hash("faith")) == "faith"
+    dlg.txt.setText("zzz_secreto")
+    dlg._probar()
+    assert "Correcto" in dlg.lbl_probar.text() and dlg.tbl.rowCount() == 0
+    win.close()

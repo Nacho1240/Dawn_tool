@@ -281,7 +281,13 @@ class MainWindow(QMainWindow):
         self.lbl_cadena = QLabel("Elige la carpeta del juego y un mod, y pulsa «Abrir mod».")
         self.lbl_cadena.setWordWrap(True)
         v.addWidget(self.lbl_cadena)
-        v.addWidget(QLabel("<b>Problemas encontrados</b>"))
+        fila = QHBoxLayout()
+        fila.addWidget(QLabel("<b>Problemas encontrados</b>"), 1)
+        self.btn_dic = QPushButton("Diccionario de campos…")
+        self.btn_dic.setToolTip("Cuántos campos de los RGD tienen nombre, aprender nombres nuevos y probar uno a mano")
+        self.btn_dic.clicked.connect(self._diccionario)
+        fila.addWidget(self.btn_dic)
+        v.addLayout(fila)
         self.lst_problemas = QListWidget()
         self.lst_problemas.setWordWrap(True)
         v.addWidget(self.lst_problemas, 1)
@@ -292,6 +298,14 @@ class MainWindow(QMainWindow):
         self.tbl_origenes.verticalHeader().hide()
         v.addWidget(self.tbl_origenes, 2)
         return w
+
+    def _diccionario(self) -> None:
+        if not self.index or not self.dic:
+            QMessageBox.information(self, "Dawn Tool", "Abre un mod primero.")
+            return
+        from dawn_tool.gui.dictionary_dialog import DictionaryDialog
+        self._dlg_dic = DictionaryDialog(self)
+        self._dlg_dic.show()
 
     def _llenar_resumen(self) -> None:
         idx = self.index

@@ -9,6 +9,7 @@ from dawn_tool.formats.rgd import RgdFile, RgdTable
 from dawn_tool.formats.rgd_hash import name_hash
 from dawn_tool.index.indexer import Index
 from dawn_tool.index.resolver import resolve
+from dawn_tool.patch import PatchMissing, PatchMod, RecipeBook, plan_reapply
 from dawn_tool.safety.transaction import ChangeKind
 
 
@@ -97,57 +98,153 @@ def test_quien_usa_cada_arma(idx):
     assert u["attrib/weapon/espada.rgd"] == ["attrib/ebps/marine.rgd"]
 
 
-def test_subir_dano_aplicar_y_deshacer(idx, tmp_path):
-    assert target_folder(idx) == idx.resolved.game_dir / "MiMod" / "Data"
-    dp = plan_damage(idx, ["attrib/weapon/espada.rgd"], 50, unit="attrib/ebps/marine.rgd")
+@pytest.fixture
+def pidx(idx, tmp_path):
+    """El mismo juego, con el mod de parches creado y abierto."""
+    g = idx.resolved.game_dir
+    PatchMod(g, "MiMod").plan_create().apply(backup_root=tmp_path / "resp")
+    i = Index.build(resolve(g, "DawnTool_MiMod"))
+    yield i
+    i.close()
+
+
+def _reabrir(i):
+    return Index.build(resolve(i.resolved.game_dir, i.resolved.name))
+
+
+def test_sin_parche_no_se_escribe(idx):
+    with pytest.raises(PatchMissing, match="DawnTool_MiMod"):
+        target_folder(idx)
+    with pytest.raises(PatchMissing):
+        plan_damage(idx, ["attrib/weapon/espada.rgd"], 50)
+
+
+def test_subir_dano_aplicar_y_deshacer(pidx, tmp_path):
+    g = pidx.resolved.game_dir
+    assert [m.name for m in pidx.resolved.modules][:2] == ["DawnTool_MiMod", "MiMod"]
+    assert target_folder(pidx) == g / "DawnTool_MiMod" / "Data"
+    original = (g / "MiMod" / "Data" / "attrib" / "weapon" / "espada.rgd").read_bytes()
+    dp = plan_damage(pidx, ["attrib/weapon/espada.rgd"], 50, unit="attrib/ebps/marine.rgd")
     assert [(r.field, r.before, r.after) for r in dp.rows] == [("min_damage", 40.0, 60.0), ("max_damage", 60.0, 90.0)]
     assert dp.warnings == []
     prev = dp.plan.preview()
-    assert [p.kind for p in prev] == [ChangeKind.MODIFY]
+    assert [(p.rel, p.kind) for p in prev] == [("Data/attrib/weapon/espada.rgd", ChangeKind.CREATE),
+                                               ("recetas.json", ChangeKind.MODIFY)]
     t = dp.plan.apply(backup_root=tmp_path / "resp")
-    i2 = Index.build(resolve(idx.resolved.game_dir, "MiMod"))
+    i2 = _reabrir(pidx)
+    assert i2.winner("attrib/weapon/espada.rgd").source.module == "DawnTool_MiMod"
     assert weapon_damage(i2, "attrib/weapon/espada.rgd") == {"min_damage": 60.0, "max_damage": 90.0,
                                                              "morale_damage": 4.0}
     ap = RgdFile.parse(i2.read("attrib/weapon/espada.rgd")).root["area_effect"]["weapon_damage"]["armour_damage"]
     assert ap["armour_piercing"] == 50.0  # los porcentajes de perforación no se tocan
+    assert (g / "MiMod" / "Data" / "attrib" / "weapon" / "espada.rgd").read_bytes() == original
+    [receta] = RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas
+    assert receta.origen == "editor de daño" and [(o.op, o.campo, o.valor, o.antes, o.despues)
+                                                  for o in receta.operaciones] == [
+        ("multiplicar", "area_effect/weapon_damage/armour_damage/min_damage", 1.5, 40.0, 60.0),
+        ("multiplicar", "area_effect/weapon_damage/armour_damage/max_damage", 1.5, 60.0, 90.0)]
     t.undo()
-    i3 = Index.build(resolve(idx.resolved.game_dir, "MiMod"))
+    i3 = _reabrir(pidx)
     assert weapon_damage(i3, "attrib/weapon/espada.rgd")["min_damage"] == 40.0
+    assert RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas == []  # deshacer quita la receta
 
 
-def test_arma_del_juego_base_se_escribe_en_el_mod(idx, tmp_path):
-    dp = plan_damage(idx, ["attrib/weapon/plasma.rgd"], -10, fields=("min_damage", "max_damage", "morale_damage"))
+def test_arma_del_juego_base_se_escribe_en_el_parche(pidx, tmp_path):
+    dp = plan_damage(pidx, ["attrib/weapon/plasma.rgd"], -10, fields=("min_damage", "max_damage", "morale_damage"))
     prev = dp.plan.preview()
-    assert [(p.rel, p.kind) for p in prev] == [("attrib/weapon/plasma.rgd", ChangeKind.CREATE)]
-    sga = idx.resolved.game_dir / "DXP2" / "DXP2Data.sga"
+    assert ("Data/attrib/weapon/plasma.rgd", ChangeKind.CREATE) in [(p.rel, p.kind) for p in prev]
+    sga = pidx.resolved.game_dir / "DXP2" / "DXP2Data.sga"
     antes = sga.read_bytes()
     dp.plan.apply(backup_root=tmp_path / "resp")
     assert sga.read_bytes() == antes  # el juego base no se toca
-    i2 = Index.build(resolve(idx.resolved.game_dir, "MiMod"))
-    assert i2.winner("attrib/weapon/plasma.rgd").source.module == "MiMod"
+    i2 = _reabrir(pidx)
+    assert i2.winner("attrib/weapon/plasma.rgd").source.module == "DawnTool_MiMod"
     assert weapon_damage(i2, "attrib/weapon/plasma.rgd") == pytest.approx(  # float32
         {"min_damage": 27.0, "max_damage": 36.0, "morale_damage": 3.6})
     i2.close()
 
 
-def test_arma_compartida_avisa(idx):
-    dp = plan_damage(idx, ["attrib/weapon/bolter.rgd"], 20, unit="attrib/ebps/marine.rgd")
+def test_arma_compartida_avisa(pidx):
+    dp = plan_damage(pidx, ["attrib/weapon/bolter.rgd"], 20, unit="attrib/ebps/marine.rgd")
     assert dp.warnings and "sargento.rgd" in dp.warnings[0]
 
 
-def test_arma_compartida_duplicada(idx, tmp_path):
-    dp = plan_damage(idx, ["attrib/weapon/bolter.rgd"], 100, unit="attrib/ebps/marine.rgd", duplicate_shared=True)
+def test_arma_compartida_duplicada(pidx, tmp_path):
+    dp = plan_damage(pidx, ["attrib/weapon/bolter.rgd"], 100, unit="attrib/ebps/marine.rgd", duplicate_shared=True)
     assert dp.warnings == []
     assert {(p.rel, p.kind) for p in dp.plan.preview()} == {
-        ("attrib/weapon/bolter_marine.rgd", ChangeKind.CREATE), ("attrib/ebps/marine.rgd", ChangeKind.MODIFY)}
+        ("Data/attrib/weapon/bolter_marine.rgd", ChangeKind.CREATE),
+        ("Data/attrib/ebps/marine.rgd", ChangeKind.CREATE), ("recetas.json", ChangeKind.MODIFY)}
+    assert [o.op for o in dp.operations] == ["copiar", "fijar", "multiplicar", "multiplicar"]
     dp.plan.apply(backup_root=tmp_path / "resp")
-    i2 = Index.build(resolve(idx.resolved.game_dir, "MiMod"))
+    i2 = _reabrir(pidx)
     assert weapon_damage(i2, "attrib/weapon/bolter.rgd")["min_damage"] == 18.5        # el sargento no cambia
     assert weapon_damage(i2, "attrib/weapon/bolter_marine.rgd")["min_damage"] == 37.0
     armas = [s.path for s in unit_weapons(i2, "attrib/ebps/marine.rgd")]
     assert armas[0] == "attrib/weapon/bolter_marine.rgd" and "attrib/weapon/plasma.rgd" in armas
     assert [s.path for s in unit_weapons(i2, "attrib/ebps/sargento.rgd")] == ["attrib/weapon/bolter.rgd"]
     i2.close()
+
+
+def test_volver_a_aplicar_recetas(pidx, tmp_path):
+    g = pidx.resolved.game_dir
+    patch = PatchMod(g, "MiMod")
+    plan_damage(pidx, ["attrib/weapon/bolter.rgd"], 100, unit="attrib/ebps/marine.rgd",
+                duplicate_shared=True).plan.apply(backup_root=tmp_path / "resp")
+    i2 = _reabrir(pidx)
+    plan_damage(i2, ["attrib/weapon/espada.rgd"], 50).plan.apply(backup_root=tmp_path / "resp")
+    i3 = _reabrir(pidx)
+    book = RecipeBook.load(patch.recipes_path)
+    assert len(book.recetas) == 2
+
+    # sin cambios en el original, volver a aplicar no cambia nada
+    rp = plan_reapply(i3, patch, book)
+    assert not rp.skipped and all(p.kind == ChangeKind.UNCHANGED for p in rp.plan.preview())
+
+    # el mod se actualiza: la espada cambia en el original y el bólter no
+    (g / "MiMod" / "Data" / "attrib" / "weapon" / "espada.rgd").write_bytes(arma(45.0, 60.0))
+    (g / "DawnTool_MiMod" / "Data" / "attrib" / "weapon" / "espada.rgd").unlink()  # p. ej. se borró el parche
+    i4 = _reabrir(pidx)
+    rp = plan_reapply(i4, patch, book)
+    [salt] = rp.skipped
+    assert salt.operation.campo.endswith("min_damage") and "45.0" in salt.note
+    rp.plan.apply(backup_root=tmp_path / "resp")
+    i5 = _reabrir(pidx)
+    assert weapon_damage(i5, "attrib/weapon/espada.rgd")["min_damage"] == 45.0   # no se pisó
+    assert weapon_damage(i5, "attrib/weapon/espada.rgd")["max_damage"] == 90.0   # sí se aplicó
+    assert weapon_damage(i5, "attrib/weapon/bolter_marine.rgd")["min_damage"] == 37.0
+
+
+def test_traer_cambios_hechos_en_el_mod(idx, tmp_path):
+    from dawn_tool.patch.migrate import apply_move, pending, plan_move
+    from dawn_tool.safety.transaction import ChangePlan
+    g = idx.resolved.game_dir
+    # un cambio de la etapa 2, escrito directo en el mod (arma del juego base copiada al mod)
+    viejo = ChangePlan(g / "MiMod" / "Data", "Daño +10 %: plasma.rgd")
+    viejo.write("attrib/weapon/plasma.rgd", arma(33.0, 44.0))
+    viejo.apply(backup_root=tmp_path / "resp")
+    PatchMod(g, "MiMod").plan_create().apply(backup_root=tmp_path / "resp")
+    pi = Index.build(resolve(g, "DawnTool_MiMod"))
+    patch = PatchMod.for_index(pi)
+    pend = pending(pi, patch, backup_root=tmp_path / "resp")
+    assert [t.description for t in pend] == ["Daño +10 %: plasma.rgd"]
+    mp = plan_move(pi, patch, pend, label=lambda h: {name_hash("min_damage"): "min_damage"}.get(h, f"0x{h:08x}"))
+    assert {(o.op, o.campo.split("/")[-1], o.antes, o.valor) for o in mp.operations} >= {
+        ("fijar", "min_damage", 30.0, 33.0)}
+    _t2, problemas = apply_move(mp, backup_root=tmp_path / "resp")
+    assert problemas == []
+    assert not (g / "MiMod" / "Data" / "attrib" / "weapon" / "plasma.rgd").exists()  # el mod quedó como antes
+    i2 = _reabrir(pi)
+    assert i2.winner("attrib/weapon/plasma.rgd").source.module == "DawnTool_MiMod"
+    assert weapon_damage(i2, "attrib/weapon/plasma.rgd")["min_damage"] == 33.0
+    rp = plan_reapply(i2, patch, RecipeBook.load(patch.recipes_path))
+    assert not rp.skipped
+
+
+def test_modulo_del_parche(idx):
+    texto = PatchMod(idx.resolved.game_dir, "MiMod").module_text()
+    assert "ModFolder = DawnTool_MiMod" in texto and "RequiredMod.1 = MiMod" in texto
+    assert "RequiredMod.2 = DXP2" in texto and "DataFolder.1 = Data" in texto and "\r\n" in texto
 
 
 def test_squads_y_nombres(idx):
@@ -181,8 +278,8 @@ def test_plantilla_ref_en_comparacion(tmp_path):
     i.close()
 
 
-def test_arma_inexistente(idx):
-    dp = plan_damage(idx, ["attrib/weapon/no_existe.rgd"], 10)
+def test_arma_inexistente(pidx):
+    dp = plan_damage(pidx, ["attrib/weapon/no_existe.rgd"], 10)
     assert dp.rows == [] and "no existe" in dp.warnings[0]
 
 
@@ -214,17 +311,38 @@ def test_comparar_versiones(tmp_path):
 
 
 @pytest.mark.real
-def test_real_vista_previa_sin_escribir(game_dir):
+def test_real_vista_previa_sin_escribir(game_dir, tmp_path, monkeypatch):
     if not (game_dir / "DOW3G_Data_DC.module").is_file():
         pytest.skip("no está instalado 3rd Generation")
     i = Index.build(resolve(game_dir, "DOW3G_Data_DC"))
+    # el parche apunta a una carpeta temporal: la instalación real nunca se escribe
+    monkeypatch.setattr(PatchMod, "for_index", classmethod(lambda cls, _i: cls(tmp_path, "DOW3G_Data_DC")))
     unit = "attrib/ebps/races/chaos/troops/chaos_marine_bolter.rgd"
     slots = unit_weapons(i, unit)
     assert slots and all(s.exists for s in slots)
     dp = plan_damage(i, [s.path for s in slots], 25, unit=unit)
     assert dp.rows and all(abs(r.after - r.before * 1.25) < 0.01 for r in dp.rows)
-    assert dp.target == game_dir / "DOW3G_Data_DC" / "Data"
+    assert dp.target == tmp_path / "DawnTool_DOW3G_Data_DC" / "Data"
     dp.plan.preview()  # solo vista previa: nunca se aplica sobre la instalación real
     _v, campos = compare_versions(i, "attrib/weapon/chaos_bolter.rgd")
     assert len(_v) == 3
+    i.close()
+
+
+@pytest.mark.real
+def test_real_modelo_de_unidad(game_dir):
+    if not (game_dir / "DOW3G_Data_DC.module").is_file():
+        pytest.skip("no está instalado 3rd Generation")
+    from dawn_tool.attrib.squads import load_texts
+    from dawn_tool.attrib.unit import UnitModel
+    i = Index.build(resolve(game_dir, "DOW3G_Data_DC"))
+    m = UnitModel(i, load_texts(i.resolved))
+    unidades = m.units()
+    assert len(unidades) >= 600 and not m.errors and all(u.error is None for u in unidades)
+    u = m.unit("attrib/sbps/races/chaos/chaos_marine_squad.rgd")
+    assert u.race == "chaos" and u.data.unit_min == 4 and u.data.unit_max == 10
+    assert [r.kind for r in u.data.requirements if r.to_build] == ["structure_name"]
+    t = u.trooper
+    assert t.data.hitpoints == 390 and t.data.cost["requisition"] == 47.5 and t.data.armour_type
+    assert t.model in i and m.weapons(t)
     i.close()

@@ -9,9 +9,10 @@ Cadena (comprobada con 3rd Generation):
 `armour_piercing` y `armour_piercing_types/*/armour_piercing_value` son
 porcentajes contra cada armadura: no se escalan.
 
-Los cambios nunca tocan el juego base ni los mods requeridos: se escriben en
-la primera carpeta de datos del mod elegido, que tiene la mayor prioridad, y
-pasan por safety.transaction (vista previa, respaldo y deshacer).
+Los cambios nunca tocan el mod original, el juego base ni los mods
+requeridos: se escriben en el mod de parches (patch.patchmod), que tiene la
+mayor prioridad, con su receta (patch.recipes), y pasan por
+safety.transaction (vista previa, respaldo y deshacer).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dawn_tool.formats.rgd import RgdFile, RgdTable, body_of, scan
+from dawn_tool.formats.rgd import RgdFile, RgdTable
 from dawn_tool.formats.rgd_hash import name_hash
 from dawn_tool.index.indexer import Index
 from dawn_tool.safety.transaction import ChangePlan
@@ -86,23 +87,10 @@ def unit_weapons(index: Index, unit_path: str) -> list[WeaponSlot]:
     return out
 
 
-def weapon_users(index: Index) -> dict[str, list[str]]:
-    """Mapa arma → unidades que la usan, recorriendo todos los ebps una vez."""
-    users: dict[str, list[str]] = {}
-    for unit in index.under("attrib/ebps", ".rgd"):
-        try:
-            body = body_of(index.read(unit))
-        except Exception:
-            continue
-        seen: set[str] = set()
-        for path, t, v in scan(body):
-            if (t == 3 and len(path) == 6 and path[0] == _H_COMBAT and path[1] == _H_HPS
-                    and path[3] == _H_WT and path[5] == _H_W and isinstance(v, str) and v.strip()):
-                p = weapon_ref_to_path(v)
-                if p and p not in seen:
-                    seen.add(p)
-                    users.setdefault(p, []).append(unit)
-    return users
+def weapon_users(index: Index, cache=None) -> dict[str, list[str]]:
+    """Mapa arma → unidades que la usan. Usa el modelo de unidad (attrib.unit) y su caché."""
+    from dawn_tool.attrib.unit import UnitModel  # aquí: unit importa este módulo
+    return UnitModel(index, cache=cache).weapon_users()
 
 
 def _armour(root: RgdTable) -> RgdTable | None:
@@ -133,16 +121,13 @@ class DamagePlan:
     rows: list[DamageRow] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     target: Path | None = None
+    operations: list = field(default_factory=list)   # patch.recipes.Operation, ya incluidas en el plan
 
 
 def target_folder(index: Index) -> Path:
-    """Primera carpeta de datos del mod elegido: la de mayor prioridad."""
-    r = index.resolved
-    top = r.modules[0].name
-    for s in r.sources:
-        if s.module == top and s.kind == "folder":
-            return s.path
-    raise ValueError(f"{top}.module no tiene ningún DataFolder donde escribir.")
+    """Carpeta de datos del mod de parches. El mod original no se escribe nunca (B1)."""
+    from dawn_tool.patch.patchmod import PatchMod
+    return PatchMod.require(index).data
 
 
 def _scale(v: float, pct: float) -> float:
@@ -154,18 +139,25 @@ def plan_damage(index: Index, weapons: list[str], pct: float, *, fields: tuple[s
                 users: dict[str, list[str]] | None = None) -> DamagePlan:
     """Arma el plan para cambiar el daño de `weapons` en `pct` por ciento.
 
+    Escribe en el mod de parches (hay que abrir el índice con él) y agrega la
+    receta del cambio a recetas.json en la misma transacción.
+
     Con `duplicate_shared` y una `unit`, las armas que usan otras unidades se
     copian a `attrib/weapon/<arma>_<unidad>.rgd` y la unidad pasa a usar la copia,
     para no cambiar a las demás.
     """
-    target = target_folder(index)
-    dp = DamagePlan(ChangePlan(target, f"Daño {pct:+g} %: {', '.join(vpaths.name(w) for w in weapons)}"),
-                    target=target)
+    from dawn_tool.patch.patchmod import PatchMod
+    from dawn_tool.patch.recipes import Operation, RecipeBook, new_recipe
+
+    patch = PatchMod.require(index)
+    desc = f"Daño {pct:+g} %: {', '.join(vpaths.name(w) for w in weapons)}"
+    dp = DamagePlan(patch.plan(desc), target=patch.data)
     if users is None:
         users = weapon_users(index)
     unit_rgd: RgdFile | None = None
     unit_name = vpaths.name(unit).removesuffix(".rgd") if unit else ""
     escritos: set[str] = set()
+    factor = 1 + pct / 100.0
 
     for w in dict.fromkeys(weapons):
         entry = index.winner(w)
@@ -187,7 +179,11 @@ def plan_damage(index: Index, weapons: list[str], pct: float, *, fields: tuple[s
                 n += 1
             if unit_rgd is None:
                 unit_rgd = RgdFile.parse(index.read(unit), source=unit)
-            _repoint(unit_rgd.root, w, path_to_weapon_ref(destino))
+            nuevo_ref = path_to_weapon_ref(destino)
+            dp.operations.append(Operation(destino, "copiar", valor=w))
+            for hp, slot, viejo in _repoint(unit_rgd.root, w, nuevo_ref):
+                dp.operations.append(Operation(unit, "fijar", f"combat_ext/hardpoints/{hp}/weapon_table/{slot}/weapon",
+                                               nuevo_ref, viejo, nuevo_ref))
         elif otros:
             cuantas = "otra unidad" if len(otros) == 1 else f"{len(otros)} unidades más"
             dp.warnings.append(f"{vpaths.name(w)} también la usa{'n' if len(otros) > 1 else ''} {cuantas} "
@@ -199,23 +195,31 @@ def plan_damage(index: Index, weapons: list[str], pct: float, *, fields: tuple[s
                 nuevo = _scale(v, pct)
                 armour[f] = nuevo
                 dp.rows.append(DamageRow(destino, f, v, nuevo))
+                dp.operations.append(Operation(destino, "multiplicar", "/".join(_ARMOUR + (f,)), factor, v, nuevo))
         orig = entry.original if destino == w else destino
-        dp.plan.write(orig, rgd.to_bytes())
+        dp.plan.write(patch.data_rel(orig), rgd.to_bytes())
         escritos.add(destino)
 
     if unit_rgd is not None and unit:
         e = index.winner(unit)
-        dp.plan.write(e.original, unit_rgd.to_bytes())
+        dp.plan.write(patch.data_rel(e.original), unit_rgd.to_bytes())
+    if dp.operations:
+        book = RecipeBook.load(patch.recipes_path, patch.base)
+        receta = new_recipe(desc, "editor de daño", dp.operations)
+        dp.plan.write(patch.recipes_path.name, book.with_recipe(receta).to_bytes())
     return dp
 
 
-def _repoint(root: RgdTable, weapon_path: str, new_ref: str) -> None:
-    hps = root[_H_COMBAT][_H_HPS]
-    for _hh, _t, hp in hps.items():
+def _repoint(root: RgdTable, weapon_path: str, new_ref: str) -> list[tuple[str, str, str]]:
+    """Cambia en la unidad las ranuras que usan el arma. Devuelve (hardpoint, ranura, ref anterior)."""
+    cambios = []
+    for hh, _t, hp in root[_H_COMBAT][_H_HPS].items():
         wt = hp.get(_H_WT) if isinstance(hp, RgdTable) else None
-        if not isinstance(wt, RgdTable):
+        if not isinstance(wt, RgdTable) or hh not in _HP:
             continue
-        for _wh, _t2, slot in wt.items():
-            if isinstance(slot, RgdTable) and isinstance(slot.get(_H_W), str) \
+        for wh, _t2, slot in wt.items():
+            if isinstance(slot, RgdTable) and wh in _WS and isinstance(slot.get(_H_W), str) \
                     and weapon_ref_to_path(slot[_H_W]) == weapon_path:
+                cambios.append((_HP[hh], _WS[wh], slot[_H_W]))
                 slot[_H_W] = new_ref
+    return cambios

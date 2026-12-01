@@ -165,7 +165,9 @@ def _r_cierre(c: _Ctx) -> None:
         "(crash), lo cerraste a la fuerza o sigue abierto. La causa suele estar en las últimas líneas: "
         f"la última es la {ult.line}, «{ult.text[:120]}».",
         "Si el juego sigue abierto, ciérralo y vuelve a analizar. Si se colgó en una fase de carga, revisa "
-        "los errores anteriores a esa fase (texturas, modelos o scripts que carga ahí). Para repetir "
+        "los errores anteriores a esa fase (texturas, modelos o scripts que carga ahí). Con mods grandes, una "
+        "causa probable es la memoria: el juego es de 32 bits y sin el parche de 4 GB (Large Address Aware) "
+        "solo usa 2 GB; si no lo tienes, actívalo y vuelve a probar **[probable, sin comprobar]**. Para repetir "
         "la prueba, usa el lanzador de Dawn Tool: guarda cada log y lo analiza al cerrar el juego.",
         lines=[e.line for e in log.last(10)],
         details=[e.full() for e in log.last(10)]))

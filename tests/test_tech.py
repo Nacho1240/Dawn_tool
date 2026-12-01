@@ -224,6 +224,29 @@ def test_campos_sobrantes_en_una_ranura_vacia(tmp_path):
     i2.close()
 
 
+def test_quitar_un_requisito_con_una_subtabla(tmp_path):
+    # El Venerable: la ranura tenía un campo que es una tabla, y la receta no se podía guardar
+    # («Object of type RgdTable is not JSON serializable»)
+    from dawn_tool.patch import RecipeBook
+    from dawn_tool.tech.edit import TreeEditSession
+    g, idx, patch = _parche(tmp_path)
+    marine = "attrib/sbps/races/orden/orden_squad_marine.rgd"
+    f = RgdFile.parse(idx.read(marine))
+    f.root["squad_requirement_ext"]["requirements"]["required_1"]["extra"] = _t(
+        **{"$REF": "tables\\algo.lua", "valor": 3.0})
+    destino = g / "DawnTool_MiMod" / "Data" / "attrib" / "sbps" / "races" / "orden"
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "orden_squad_marine.rgd").write_bytes(f.to_bytes())
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    s = TreeEditSession(i2, T.build(i2))
+    s.remove_requirement(marine, 1)
+    s.plan(patch).apply(backup_root=tmp_path / "resp")
+    ops = [o for r in RecipeBook.load(patch.recipes_path).recetas for o in r.operaciones if o.op == "quitar"]
+    [tabla] = [o.antes for o in ops if isinstance(o.antes, dict)]
+    assert tabla["$REF"] == "tables\\algo.lua" and 3.0 in tabla.values()
+    i2.close()
+
+
 def test_exclusiones(tmp_path):
     from dawn_tool.patch import RecipeBook, plan_reapply
     from dawn_tool.tech.edit import TreeEditSession

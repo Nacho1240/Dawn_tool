@@ -62,6 +62,10 @@ class Operation:
     antes: object = None
     despues: object = None
 
+    def __post_init__(self) -> None:
+        # un campo quitado puede ser una tabla entera: se guarda como diccionario para que la receta sea JSON
+        self.valor, self.antes, self.despues = (_plain(v) for v in (self.valor, self.antes, self.despues))
+
     def describe(self) -> str:
         def f(v: object) -> str:
             return f"{v:.6g}" if isinstance(v, float) else repr(v) if isinstance(v, str) else str(v)
@@ -75,6 +79,18 @@ class Operation:
             pct = (float(self.valor) - 1) * 100
             return f"{self.archivo} · {self.campo}: ×{self.valor:g} ({pct:+.4g} %), {f(self.antes)} → {f(self.despues)}"
         return f"{self.archivo} · {self.campo}: {f(self.antes)} → {f(self.valor)}"
+
+
+_REF_HASH = name_hash("$REF")
+
+
+def _plain(v: object) -> object:
+    """Valor apto para JSON: una tabla RGD pasa a {nombre o 0x+hash: valor}."""
+    if isinstance(v, RgdTable):
+        return {("$REF" if h == _REF_HASH else f"0x{h:08x}"): _plain(x) for h, _t, x in v.items()}
+    if isinstance(v, bytes):
+        return v.hex()
+    return v
 
 
 @dataclass

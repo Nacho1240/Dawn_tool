@@ -481,3 +481,40 @@ def test_dialogo_empaquetar(app, tmp_path, monkeypatch):
     _fin_tareas(app)
     assert (tmp_path / "out" / "MiMod" / "MiModData.sga").is_file()
     win.close()
+
+
+def test_probar_paquete_en_el_juego(app, tmp_path, monkeypatch):
+    import test_pack
+    from dawn_tool.gui import patch_tab
+    from dawn_tool.logs import launcher
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_pack.MOD})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    mensajes = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda _p, _t, texto, *a: mensajes.append(texto))
+    instalado = []
+
+    def juego(game_dir, mod, **_k):   # el «juego»: comprueba que el módulo está y deja un log
+        instalado.append((g / f"{mod}.module").is_file() and (g / mod / f"{mod}Data.sga").is_file())
+        log = tmp_path / "warnings.log"
+        log.write_text("10:00:00.00   DARKCRUSADE started at 2026-12-01 10:00\n"
+                       f"10:00:01.00   MOD -- Initializing Mod {mod.lower()}, 1.0\n"
+                       "Application closed without errors\n", encoding="latin-1")
+        return log
+
+    monkeypatch.setattr(launcher, "run_and_collect", juego)
+    from dawn_tool.gui.main_window import MainWindow
+    from dawn_tool.gui.pack_dialog import PackDialog
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    dlg = PackDialog(win)
+    dlg._probar()
+    _esperar(app, lambda: bool(mensajes))
+    _fin_tareas(app)
+    assert instalado == [True]
+    assert "El juego cargó DTprueba_MiMod" in mensajes[0] and "se desinstaló" in mensajes[0]
+    assert not (g / "DTprueba_MiMod.module").exists() and not (g / "DTprueba_MiMod").exists()
+    win.close()

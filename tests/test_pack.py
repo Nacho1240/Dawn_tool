@@ -139,3 +139,28 @@ def test_consola_empaquetar(tmp_path, monkeypatch, capsys):
     assert cli.main(["empaquetar", "MiMod", str(tmp_path / "out"), "--sin-copias"]) == 0
     assert "1 archivos al SGA" in capsys.readouterr().out
     assert (tmp_path / "out" / "MiMod" / "MiModData.sga").is_file()
+
+
+def test_instalar_y_quitar_el_modulo_de_prueba(tmp_path):
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": MOD})
+    idx = Index.build(resolve(g, "MiMod"))
+    pp = pk.plan_pack(idx, "MiMod")
+    tv = pk.test_variant(idx, pp)
+    m = ModuleFile.parse(tv.module_text.encode("utf-8"))
+    assert tv.module == "DTprueba_MiMod" and m.mod_folder == "DTprueba_MiMod"
+    assert m.ui_name == "SGA Mi Mod" and m.archive_files == ["DTprueba_MiModData"] and m.too_long() == []
+    plan, nombre = pk.plan_test_install(idx, pp, tmp_path / "trabajo")
+    assert nombre == "DTprueba_MiMod"
+    assert {p.rel for p in plan.preview()} == {"DTprueba_MiMod.module", "DTprueba_MiMod/DTprueba_MiModData.sga",
+                                              "DTprueba_MiMod/Locale/Spanish/MiMod.ucs"}
+    antes = sorted(str(p) for p in (g / "MiMod").rglob("*"))
+    tx = plan.apply(backup_root=tmp_path / "resp")
+    i2 = Index.build(resolve(g, "DTprueba_MiMod"))
+    assert i2.winner("attrib/weapon/propia.rgd").source.label.startswith("DTprueba_MiMod")
+    i2.close()
+    with pytest.raises(DawnToolError, match="Ya existe"):
+        pk.plan_test_install(idx, pp, tmp_path / "trabajo2")
+    tx.undo()
+    assert not (g / "DTprueba_MiMod.module").exists() and not (g / "DTprueba_MiMod").exists()
+    assert sorted(str(p) for p in (g / "MiMod").rglob("*")) == antes      # el mod no se tocó
+    idx.close()

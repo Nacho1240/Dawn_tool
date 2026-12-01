@@ -61,10 +61,59 @@ class PackPlan:
     loose_folders: list[str] = field(default_factory=list)        # DataFolder que quedan sueltas
     issues: list[PackIssue] = field(default_factory=list)
     module_text: str = ""
+    source_folder: str = ""                # ModFolder del mod instalado (de ahí se copia Locale)
 
     @property
     def errors(self) -> list[PackIssue]:
         return [i for i in self.issues if i.severity == "error"]
+
+
+TEST_PREFIX = "DTprueba_"
+
+
+def test_variant(index: Index, pp: PackPlan) -> PackPlan:
+    """El mismo paquete como módulo de prueba aparte (`DTprueba_<mod>`), para instalarlo sin tocar el mod:
+    sus datos están solo en el SGA, así que si el juego muestra los cambios, es que leyó el SGA."""
+    m = index.resolved.module(pp.module)
+    base = pp.module[len(pk_prefix()):] if pp.module.lower().startswith(pk_prefix().lower()) else pp.module
+    name = (TEST_PREFIX + base)[:FILENAME_MAX - len(".module")]
+    tv = PackPlan(name, name, f"{name}Data", list(pp.files), list(pp.junk), list(pp.redundant),
+                  list(pp.loose_folders), list(pp.issues), source_folder=pp.source_folder)
+    ui = (m.ui_name or base).removeprefix("DT: ")
+    ui = ("SGA " + ui)[:31].rstrip()         # el juego acepta hasta 31 caracteres
+    tv.module_text = _module_text(m, tv, overrides={"UIName": ui, "ModFolder": name})
+    return tv
+
+
+TEST_MAX_BYTES = 400 * 1024 * 1024
+
+
+def plan_test_install(index: Index, pp: PackPlan, work: Path | str):
+    """Arma el paquete de prueba en `work` (fuera del juego) y devuelve (ChangePlan, nombre del módulo) para
+    instalarlo en la carpeta del juego con respaldo y deshacer. El mod y su parche no se tocan."""
+    from dawn_tool.safety.transaction import ChangePlan
+
+    total = sum(p.stat().st_size for _r, p in pp.files)
+    if total > TEST_MAX_BYTES:
+        raise DawnToolError(f"El paquete tiene {total / 1e6:.0f} MB; la prueba automática es para mods de hasta "
+                            f"{TEST_MAX_BYTES / 1e6:.0f} MB. Empaquétalo en una carpeta y pruébalo a mano.")
+    tv = test_variant(index, pp)
+    game = index.resolved.game_dir
+    if find_module_file(game, tv.module) is not None or (game / tv.mod_folder).exists():
+        raise DawnToolError(f"Ya existe {tv.module} en la carpeta del juego: deshaz la prueba anterior desde "
+                            "«Errores» → «Historial» o bórralo.")
+    work = Path(work)
+    pack(index, tv, work)
+    plan = ChangePlan(game, f"Instalar el módulo de prueba {tv.module} (paquete SGA de {pp.module})")
+    for p in sorted(work.rglob("*")):
+        if p.is_file():
+            plan.write(str(p.relative_to(work)).replace("\\", "/"), p.read_bytes())
+    return plan, tv.module
+
+
+def pk_prefix() -> str:
+    from dawn_tool.patch.patchmod import PREFIX
+    return PREFIX
 
 
 def is_junk(rel: str) -> bool:
@@ -105,7 +154,7 @@ def plan_pack(index: Index, module: str, *, skip_redundant: bool = False) -> Pac
     if module.lower() in GAME_MODULES:
         raise DawnToolError("No se empaqueta el juego base.")
     folder = m.mod_folder or m.name
-    pp = PackPlan(m.name, folder, f"{folder}Data")
+    pp = PackPlan(m.name, folder, f"{folder}Data", source_folder=folder)
     pp.issues = validate_module(index, module)
     vistos: set[str] = set()
     for s in r.sources:
@@ -151,9 +200,11 @@ def plan_pack(index: Index, module: str, *, skip_redundant: bool = False) -> Pac
     return pp
 
 
-def _module_text(m: ModuleFile, pp: PackPlan) -> str:
-    generales = [(k, m.get(k) or "") for k in m.keys()
+def _module_text(m: ModuleFile, pp: PackPlan, overrides: dict[str, str] | None = None) -> str:
+    ov = {k.lower(): (k, v) for k, v in (overrides or {}).items()}
+    generales = [(k, ov.pop(k.lower())[1] if k.lower() in ov else (m.get(k) or "")) for k in m.keys()
                  if not k.lower().startswith(("datafolder.", "archivefile.", "requiredmod."))]
+    generales += list(ov.values())
     lineas = ["[global]", ""] + [f"{k} = {v}" for k, v in generales] + [""]
     datos = [v for _n, v in m.numbered("DataFolder") if v and "%" in v]
     for i, v in enumerate(datos, 1):
@@ -189,7 +240,7 @@ def pack(index: Index, pp: PackPlan, out: Path | str, *, progress: Progress | No
     entradas = [SgaInput(rel, (lambda p=p: p.read_bytes()), int(p.stat().st_mtime)) for rel, p in pp.files]
     res = write_sga(raiz / f"{pp.archive_name}.sga", entradas, name=pp.archive_name, progress=progress)
     (out / f"{pp.module}.module").write_bytes(pp.module_text.encode("utf-8"))
-    loc = index.resolved.game_dir / pp.mod_folder / "Locale"
+    loc = index.resolved.game_dir / (pp.source_folder or pp.mod_folder) / "Locale"
     textos = 0
     if loc.is_dir():
         for p in loc.rglob("*"):

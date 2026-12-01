@@ -52,6 +52,11 @@ class PackDialog(QDialog):
         lay.addWidget(self.txt, 1)
         h = QHBoxLayout()
         h.addStretch(1)
+        self.btn_probar = QPushButton("Probar el paquete en el juego…")
+        self.btn_probar.setToolTip("Instala el paquete como un módulo de prueba aparte (DTprueba_…), abre el juego "
+                                   "con él y lo desinstala al cerrarlo. El mod y su parche no se tocan.")
+        self.btn_probar.clicked.connect(self._probar)
+        h.addWidget(self.btn_probar)
         self.btn = QPushButton("Empaquetar")
         self.btn.clicked.connect(self._empaquetar)
         h.addWidget(self.btn)
@@ -88,6 +93,7 @@ class PackDialog(QDialog):
         partes.append(f"\n{pp.module}.module del paquete:\n{pp.module_text}")
         self.txt.setPlainText("\n".join(partes))
         self.btn.setEnabled(not pp.errors)
+        self.btn_probar.setEnabled(not pp.errors)
 
     def _empaquetar(self) -> None:
         if self.pp is None:
@@ -99,3 +105,75 @@ class PackDialog(QDialog):
                                     f"({res['tamano_sga'] / 1e6:.1f} MB) y {res['textos']} textos, en {out}.")
 
         self.win._correr(lambda p: pk.pack(idx, pp, out, progress=p), fin, "Empaquetando…")
+
+    # ------------------------------------------------------------ prueba en el juego
+
+    def _probar(self) -> None:
+        if self.pp is None:
+            return
+        import tempfile
+
+        from dawn_tool import config
+        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        idx, pp = self.win.index, self.pp
+        game = idx.resolved.game_dir
+        work_root = config.data_dir() / "tmp"
+        work_root.mkdir(parents=True, exist_ok=True)
+        try:
+            with tempfile.TemporaryDirectory(dir=work_root) as work:
+                plan, nombre = pk.plan_test_install(idx, pp, work)
+                lineas = preview_lines(plan)
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return
+        texto = (f"Se instala el módulo de prueba <b>{nombre}</b> (en el menú del juego empieza con «SGA»), con respaldo. Requiere a "
+                 f"los mismos mods que {pp.module}, pero sus datos están <b>solo en el SGA</b>: si en el juego ves "
+                 f"los cambios, es que el juego lee los SGA de Dawn Tool. Al cerrar el juego se desinstala solo. "
+                 f"{pp.module} y el mod original no se tocan.")
+        if not confirmar(self, "Probar el paquete en el juego", texto, lineas):
+            return
+        try:
+            tx = plan.apply()
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return
+        self.btn_probar.setEnabled(False)
+
+        def trabajo(progress):
+            from dawn_tool.logs import launcher
+            try:
+                return launcher.run_and_collect(game, nombre, progress=lambda t: progress(t, 0, 0)), None
+            except Exception as e:  # se desinstala igual
+                return None, e
+
+        def fin(res) -> None:
+            ruta, error = res
+            self.btn_probar.setEnabled(True)
+            try:
+                tx.undo(force=True)
+                quitado = f"El módulo de prueba {nombre} se desinstaló."
+            except Exception as e:
+                quitado = (f"No se pudo desinstalar {nombre}: {e}. Deshazlo desde «Errores» → «Historial» "
+                           f"(transacción {tx.id}).")
+            if error is not None:
+                QMessageBox.warning(self, "Dawn Tool", f"No se pudo abrir el juego: {error}\n\n{quitado}")
+                return
+            QMessageBox.information(self, "Dawn Tool", resultado_prueba(ruta, nombre) + "\n\n" + quitado)
+            self.win.tab_err.cargar()
+
+        self.win._correr(trabajo, fin, f"Juego abierto con {nombre}; se espera a que lo cierres…")
+
+
+def resultado_prueba(ruta, nombre: str) -> str:
+    """Qué dice el log de la prueba: si el juego cargó el módulo de prueba o lo rechazó."""
+    from dawn_tool.logs import WarningsLog, diagnose
+    if ruta is None:
+        return "El juego no dejó un log nuevo (no llegó a arrancar)."
+    log = WarningsLog.read(ruta)
+    rechazo = [f for f in diagnose(log, find_refs=False).findings if f.rule == "mod_rechazado"]
+    if rechazo:
+        return f"El juego rechazó el módulo de prueba: {rechazo[0].cause}"
+    if any(b.name.lower() == nombre.lower() for b in log.blocks):
+        return (f"El juego cargó {nombre}. Si viste los cambios del parche (por ejemplo, el daño de las armas), el "
+                "juego lee los SGA de Dawn Tool: cuéntaselo a Claude para anotarlo. El log quedó guardado en «Errores».")
+    return f"El log no muestra que se haya cargado {nombre}: revísalo en «Errores»."

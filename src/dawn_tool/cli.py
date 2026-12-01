@@ -182,14 +182,30 @@ def _imprimir_diagnostico(diag, ruido: bool) -> None:
         print(f"\n({ocultos} grupos de ruido normal ocultos; usa --ruido para verlos)")
 
 
+def _imprimir_historial(diag, game, idx) -> None:
+    from dawn_tool.logs import history
+
+    h = history.build(diag, game_dir=game, folders=history.folders_for(idx.resolved) if idx else None)
+    print("\n== Historial ==\n" + h.summary())
+    for p in h.new:
+        print(f"\n[nuevo] {p.finding.title}  ({len(p.new_lines)} líneas nuevas)")
+        for s in p.suspects[:10]:
+            motivo = "tocó " + ", ".join(s.files) if s.files else "mismo intervalo"
+            print(f"    {s.tx.created}  {s.tx.description}  [{s.tx.status}; {motivo}]  id {s.tx.id}")
+    if h.new and any(s.applied for p in h.new for s in p.suspects):
+        print("\nPara probar sin un cambio, deshazlo desde la pestaña «Errores» → «Historial» de la interfaz.")
+
+
 def _diagnosticar(args: argparse.Namespace, ruta: Path) -> int:
     from dawn_tool.logs import WarningsLog, diagnose
 
     idx = None
     if not args.sin_mod:
         _r, idx = _abrir_indice(args)
-    diag = diagnose(WarningsLog.read(ruta), idx, game_dir=config.load().game_dir)
+    game = config.load().game_dir
+    diag = diagnose(WarningsLog.read(ruta), idx, game_dir=game)
     _imprimir_diagnostico(diag, args.ruido)
+    _imprimir_historial(diag, game, idx)
     if idx:
         idx.close()
     return 1 if diag.by_severity("error") else 0

@@ -126,13 +126,14 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 - **Diccionario que aprende (M2), `index/coverage.py`, botón «Diccionario de campos…» en «Resumen» y `dawn-tool diccionario`:** cobertura (campos distintos y apariciones con nombre) y nombres nuevos comprobados por hash: palabras de los valores de texto, hermanos numerados, recursos (`faith`) y combinaciones de dos palabras de los campos del mod (766 palabras, 4,5 s). Con 3rd Generation: de 123 hashes sin nombre a 80 (43 aprendidos) y de 553.000 apariciones sin nombre a unas 115.000. Se guardan en `aprendidos.rgd_dic`; el usuario puede probar un nombre a mano (`manuales.rgd_dic`). También lee los textos de los demás mods instalados.
 - **Visor 3D completo (M3):** texturas `.rtx` (y `<textura>_default_0.rtx`), color de equipo con las capas `.wtp` y los esquemas `.teamcolour` (selector en el visor, con los esquemas de la raza primero) y miniaturas de `.whm`, `.rsh`, `.rtx` y `.wtp` en «Archivos» (dibujadas por software, en segundo plano). La fórmula del color es una **aproximación** (ver `art/teamcolour.py` y `docs/REFERENCIA.md`).
 
-### Próxima sesión: etapa 5 (lo que falta) y etapa 7
+**Historial ligado a cambios (14) hecho (2026-12-01), `logs/history.py`:** compara el log con la copia guardada más reciente del mismo mod que empezó antes. Un hallazgo es nuevo si alguna de sus líneas trae un mensaje que no estaba en el log anterior (sin la hora y con los espacios juntados); el cierre anormal solo es nuevo si antes cerraba bien. Las transacciones aplicadas entre las dos ejecuciones, de las carpetas del mod abierto, son los cambios del intervalo; se marcan como sospechosas las que tocaron un archivo que nombra el hallazgo (de sus `files` o de las rutas en sus líneas del log) y, si ninguna lo toca, se muestran todas. También lista los mensajes de error que ya no salen. En «Errores» hay una subpestaña «Historial» con el botón «Deshacer este cambio» (deshace la transacción, y con ella su receta); `dawn-tool errores` imprime el mismo resumen. Probado con el log real del 30-11 y un log anterior armado a mano: 0,07 s, y señala el cambio del 29-11. Límite: una transacción deshecha no guarda cuándo se deshizo, así que se muestra con su estado.
+
+### Próxima sesión: etapa 7
 
 El usuario hace las comprobaciones en el juego (parche, traer el cambio del 29-11, lanzador y si `-dev` cambia el log). Al volver, preguntarle el resultado y anotarlo en `docs/REFERENCIA.md`.
 
-1. **Historial ligado a cambios (14):** relacionar cada log guardado (`logs/store`) con las transacciones y recetas aplicadas antes de esa ejecución ("este error apareció después de cambiar X", con enlace para deshacer).
+1. Etapa 7: gestor de `.ucs` (7), asistente de traducción (12) y comparación de versiones (13).
 2. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
-3. Etapa 7: gestor de `.ucs` (7), asistente de traducción (12) y comparación de versiones (13).
 
 Para la etapa 7: el gestor de `.ucs` (7) puede agregar los textos que el intérprete marca como faltantes; `logs/rules._ampliable` ya calcula qué `.ucs` puede crecer hasta un ID sin cruzarse con otro rango. Los textos del parche irán en `DawnTool_<mod>\Locale\<idioma>` como copia completa del `.ucs` original.
 

@@ -175,6 +175,55 @@ def test_errores_analiza_el_log(app, tmp_path, monkeypatch):
     win.close()
 
 
+def test_errores_historial_y_deshacer(app, tmp_path, monkeypatch):
+    import test_logs
+    from dawn_tool.logs import store
+    from dawn_tool.safety.transaction import ChangePlan
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_logs.MOD})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    rgd = "Data/attrib/ebps/races/x/marine.rgd"
+    (g / "MiMod" / rgd).parent.mkdir(parents=True, exist_ok=True)
+    (g / "MiMod" / rgd).write_bytes(b"original")
+    plan = ChangePlan(g / "MiMod", "Cambio de prueba")
+    plan.write(rgd, b"cambiado")
+    tx = plan.apply()
+    d = store.logs_dir()
+    d.mkdir(parents=True)
+    cab = ("10:00:04.58   DARKCRUSADE started at {f} 10:00\n10:00:05.00   MOD -- Initializing Mod MiMod, 1.0\n")
+    (d / "warnings_2000-01-01_100004.log").write_text(cab.format(f="2000-01-01")
+                                                      + "Application closed without errors\n", encoding="latin-1")
+    (d / "warnings_2099-01-01_100004.log").write_text(
+        cab.format(f="2099-01-01") + "10:00:10.00   SIM -- Failed to load blueprint for "
+        "data:attrib\\ebps\\races\\x\\marine.rgd!\nApplication closed without errors\n", encoding="latin-1")
+
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    tab = win.tab_err
+    tab.cargar()
+    assert tab.cmb.currentData().endswith("2099-01-01_100004.log")
+    tab._analizar()
+    _esperar(app, lambda: tab.hist is not None)
+    _fin_tareas(app)
+    assert tab.hist.baseline and "1 nuevos" in tab.tabs.tabText(1)
+    nuevos = tab.tree_hist.topLevelItem(0)
+    problema = nuevos.child(0)
+    assert "marine.rgd" in problema.text(0)
+    fila = problema.child(0)
+    assert "Cambio de prueba" in fila.text(0) and "tocó" in fila.text(2)
+    tab.tree_hist.setCurrentItem(fila)
+    assert tab.btn_deshacer.isEnabled()
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
+    tab._deshacer()
+    assert (g / "MiMod" / rgd).read_bytes() == b"original"
+    from dawn_tool.safety.transaction import load_transaction
+    assert load_transaction(tx.id).status == "deshecha"
+    _fin_tareas(app)
+    win.close()
+
+
 def test_parche_crear_y_recetas(app, tmp_path, monkeypatch):
     import test_attrib
     from dawn_tool.gui import patch_tab

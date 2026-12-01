@@ -98,7 +98,7 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 - Visor de herencia (4), con el botón «De dónde sale cada valor» de «Archivos»: compara campo por campo todas las versiones de un RGD y dice qué módulo define el valor que usa el juego. Los RGD de Dark Crusade guardan los valores ya resueltos: la cadena `Inherit(...)` solo se ve en los `.lua`, que casi ningún mod trae.
 - Selección por squad: la pestaña «Daño» lista los sbps con su nombre del `.ucs` (600 de 607 en 3rd Generation; si el mod no trae el idioma activo, usa su `Locale\English`) y deja elegir el miembro: tropa (`squad_loadout_ext/trooper_base/type`) o líderes (`squad_leader_ext/leader_N/leader/type`). Los edificios de `squad_requirement_ext` no cuentan como miembros.
 - `$REF`: el árbol de «Archivos» muestra la plantilla de cada tabla, y «De dónde sale cada valor» agrega la columna «Plantilla ($REF)».
-- Falta: la herencia Lua (`Inherit(...)`) cuando el mod traiga los `.lua`.
+- Herencia Lua **hecha (2026-12-01)**, `attrib/lua_inherit.py`: «De dónde sale cada valor» en un `.lua` del attrib sigue los `Inherit(...)`, dice de qué nivel sale cada campo y, si está el RGD compilado, marca los valores que no coinciden. En lo instalado solo hay un `.lua` del attrib (3rd Generation), cuyo padre `projectiles.nil` no está.
 
 **Etapa 3 (2026-11-29), revisor de texturas (2a) hecho:** la pestaña «Texturas» revisa todos los modelos `.whm` (las texturas externas de `RSGM/SSHR` y las incrustadas de `RSGM/TXTR`). Dice qué falta, si existe con otra extensión y qué archivos parecidos hay, con su causa y qué hacer. En «Archivos», al elegir un `.whm` se ven sus texturas.
 

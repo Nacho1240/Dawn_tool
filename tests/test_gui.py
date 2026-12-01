@@ -682,3 +682,28 @@ def test_archivos_danados(app, tmp_path, monkeypatch):
     _esperar(app, lambda: win.index is not None and "art/ebps/roto.rtx" in win.index)
     _fin_tareas(app)
     win.close()
+
+
+def test_herencia_lua(app, tmp_path, monkeypatch):
+    import test_lua_inherit as tl
+    keys = [("UIName", "MiMod"), ("Playable", "1"), ("ModFolder", "MiMod"), ("DataFolder.1", "Data"),
+            ("RequiredMod.1", "DXP2")]
+    files = {"Data/attrib/ebps/x/hijo.lua": tl.HIJO.encode(), "Data/attrib/ebps/x/padre.lua": tl.PADRE.encode()}
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": (keys, files)})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    vistos = []
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", lambda self: vistos.append(self.findChild(QtWidgets.QTableWidget)))
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    win._mostrar("attrib/ebps/x/hijo.lua")
+    assert win.btn_origen.isEnabled()
+    win._origenes()
+    [t] = vistos
+    filas = {t.item(r, 0).text(): (t.item(r, 1).text(), t.item(r, 2).text()) for r in range(t.rowCount())}
+    assert filas["projectile_ext/speed"] == ("50", "hijo.lua")
+    assert filas["projectile_ext/explode_on_miss"][1] == "padre.lua"
+    win.close()

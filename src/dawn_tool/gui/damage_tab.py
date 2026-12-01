@@ -393,3 +393,52 @@ def show_origins(parent: QWidget, win: "MainWindow", path: str) -> None:
         t.setItem(row, len(versiones) + 2, _ro(c.template))
     v.addWidget(t)
     d.exec()
+
+
+def show_lua_origins(parent: QWidget, win: "MainWindow", path: str) -> None:
+    """Diálogo: la cadena de Inherit(...) de un .lua del attrib y de qué nivel sale cada valor; si está el RGD
+    compilado con el mismo nombre, también su valor (un .lua que no coincide con su RGD quedó viejo)."""
+    from dawn_tool.attrib import lua_inherit as L
+    from dawn_tool.formats.rgd import RgdFile, RgdTable
+    from dawn_tool.patch.recipes import get_field
+    niveles = L.chain(win.index, path)
+    campos = L.origins(niveles)
+    rgd_path = path[:-4] + ".rgd"
+    rgd = None
+    if rgd_path in win.index:
+        try:
+            rgd = RgdFile.parse(win.index.read(rgd_path)).root
+        except Exception:
+            rgd = None
+    d = QDialog(parent)
+    d.setWindowTitle(f"De dónde sale cada valor — {path}")
+    d.resize(1000, 600)
+    v = QVBoxLayout(d)
+    cadena = " → ".join(vpaths.name(lv.path.replace(chr(92), "/")) + (" (no está en el mod)" if lv.missing else "")
+                        for lv in niveles)
+    v.addWidget(QLabel(f"Herencia: {cadena}. «Sale de» es el nivel más cercano que define el campo; lo que no "
+                       f"aparece se hereda de un nivel que no está." + ("" if rgd is None else
+                       " La última columna es el valor del RGD compilado.")))
+    cols = ["Campo", "Valor", "Sale de", "Valores de niveles de arriba"] + ([] if rgd is None else ["En el RGD"])
+    t = QTableWidget(len(campos), len(cols))
+    t.setHorizontalHeaderLabels(cols)
+    t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+    t.verticalHeader().hide()
+    for row, c in enumerate(campos):
+        t.setItem(row, 0, _ro(c.field))
+        t.setItem(row, 1, _ro(c.value))
+        t.setItem(row, 2, _ro(vpaths.name(niveles[c.level].path.replace(chr(92), "/"))))
+        t.setItem(row, 3, _ro(", ".join(f"{vpaths.name(niveles[i].path.replace(chr(92), '/'))}: {x}"
+                                        for i, x in c.overridden)))
+        if rgd is not None:
+            r = get_field(rgd, c.field)
+            r = None if isinstance(r, RgdTable) else r
+            it = _ro("—" if r is None else r)
+            if r is not None and repr(r) != repr(c.value) and not (
+                    isinstance(r, float) and isinstance(c.value, float) and abs(r - c.value) < 1e-4):
+                it.setBackground(QColor("#ffebee"))
+                it.setToolTip("El RGD compilado tiene otro valor: el .lua cambió y no se volvió a compilar, o al revés.")
+            t.setItem(row, 4, it)
+    v.addWidget(t)
+    d.exec()
+

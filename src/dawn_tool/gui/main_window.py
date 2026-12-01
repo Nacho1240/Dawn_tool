@@ -476,7 +476,8 @@ class MainWindow(QMainWindow):
         versiones = self.index.versions(path)
         n = len(versiones)
         self._ruta_actual = path
-        self.btn_origen.setEnabled(path.endswith(".rgd") and n > 1)
+        self.btn_origen.setEnabled((path.endswith(".rgd") and n > 1)
+                                   or (path.startswith("attrib/") and path.endswith(".lua")))
         self.btn_3d.setEnabled(path.endswith(".whm"))
         self._miniatura(path)
         self.lbl_archivo.setText(f"<b>{path}</b>" + (f" — {n} versiones; gana la primera" if n > 1 else ""))
@@ -563,9 +564,12 @@ class MainWindow(QMainWindow):
                 QTreeWidgetItem(parent, [nombre, _fmt(v), _TYPE_NAME.get(t, f"tipo {t}")])
 
     def _origenes(self) -> None:
-        from dawn_tool.gui.damage_tab import show_origins
+        from dawn_tool.gui.damage_tab import show_lua_origins, show_origins
         try:
-            show_origins(self, self, self._ruta_actual)
+            if self._ruta_actual.endswith(".lua"):
+                show_lua_origins(self, self, self._ruta_actual)
+            else:
+                show_origins(self, self, self._ruta_actual)
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", f"No se pudieron comparar las versiones: {e}")
 

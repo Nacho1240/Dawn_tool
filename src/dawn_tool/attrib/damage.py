@@ -145,21 +145,14 @@ def original_damage(index: Index, weapon_path: str, book=None) -> dict[str, floa
     Para una copia que solo existe en el parche (armas duplicadas), el de la
     arma de la que se copió, según la receta `copiar`. None si no se sabe."""
     from dawn_tool.patch.patchmod import PatchMod
-    from dawn_tool.patch.recipes import RecipeBook, original_entry
+    from dawn_tool.patch.recipes import original_source
 
     patch = PatchMod.for_index(index)
     if patch is None:
         return weapon_damage(index, weapon_path) if weapon_path in index else None
-    path = vpaths.normalize(weapon_path)
-    e = original_entry(index, path, patch.name)
+    e = original_source(index, weapon_path, patch, book)
     if e is None:
-        if book is None:
-            book = RecipeBook.load(patch.recipes_path, patch.base)
-        src = next((vpaths.normalize(str(o.valor)) for _r, o in book.operations()
-                    if o.op == "copiar" and vpaths.normalize(o.archivo) == path), None)
-        e = original_entry(index, src, patch.name) if src else None
-        if e is None:
-            return None
+        return None
     a = _armour(RgdFile.parse(e.read(), source=e.original).root)
     if a is None:
         return {}

@@ -194,6 +194,20 @@ def original_entry(index: Index, path: str, patch_module: str):
     return next((e for e in index.versions(path) if e.source.module.lower() != patch_module.lower()), None)
 
 
+def original_source(index: Index, path: str, patch, book: RecipeBook | None = None):
+    """La versión original de un archivo: la que hay debajo del parche o, si es una copia creada en el
+    parche (armas duplicadas), la del archivo del que se copió según la receta `copiar`. None si no hay."""
+    path = vpaths.normalize(path)
+    e = original_entry(index, path, patch.name)
+    if e is not None:
+        return e
+    if book is None:
+        book = RecipeBook.load(patch.recipes_path, patch.base)
+    src = next((vpaths.normalize(str(o.valor)) for _r, o in book.operations()
+                if o.op == "copiar" and vpaths.normalize(o.archivo) == path), None)
+    return original_entry(index, src, patch.name) if src else None
+
+
 def plan_reapply(index: Index, patch, book: RecipeBook) -> ReapplyPlan:
     """Rehace los archivos del parche desde el original aplicando todas las recetas en orden."""
     rp = ReapplyPlan(patch.plan("Volver a aplicar las recetas"))

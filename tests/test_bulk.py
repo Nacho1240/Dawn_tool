@@ -95,6 +95,34 @@ def test_cambio_masivo_con_receta(pidx, tmp_path):
     assert not plan_reapply(i2, PatchMod(g, "MiMod"), book).skipped
 
 
+def test_respecto_al_original_se_puede_bajar(pidx, tmp_path):
+    resp = tmp_path / "resp"
+    g = pidx.resolved.game_dir
+    garra = "attrib/weapon/tyranids_garra.rgd"
+
+    def sel(i):
+        return [t for t in collect(UnitModel(i), "arma") if t.path == garra]
+
+    i = pidx
+    for pct in (200, 10):   # acumulado sobre el valor actual: 30 → 90 → 99
+        plan_bulk(i, sel(i), ["max_damage"], percent=pct).plan.apply(backup_root=resp)
+        i = Index.build(resolve(g, "DawnTool_MiMod"))
+    assert weapon_damage(i, garra)["max_damage"] == pytest.approx(99.0)
+    bp = plan_bulk(i, sel(i), ["max_damage"], percent=50, from_original=True)
+    assert [(r.before, r.after) for r in bp.rows] == [(pytest.approx(99.0), 45.0)]
+    bp.plan.apply(backup_root=resp)
+    i = Index.build(resolve(g, "DawnTool_MiMod"))
+    assert weapon_damage(i, garra)["max_damage"] == 45.0
+    patch = PatchMod(g, "MiMod")
+    [r] = RecipeBook.load(patch.recipes_path).recetas            # reemplazó a las dos anteriores
+    assert [(o.op, o.valor, o.antes) for o in r.operaciones] == [("multiplicar", 1.5, 30.0)]
+    assert not plan_reapply(i, patch, RecipeBook.load(patch.recipes_path)).skipped
+    # 0 % respecto al original: el arma vuelve a la del mod y sale del parche
+    plan_bulk(i, sel(i), ["max_damage"], percent=0, from_original=True).plan.apply(backup_root=resp)
+    i = Index.build(resolve(g, "DawnTool_MiMod"))
+    assert i.winner(garra).source.module == "MiMod" and RecipeBook.load(patch.recipes_path).recetas == []
+
+
 def test_fijar_valor(pidx):
     m = UnitModel(pidx)
     sel = apply_filter(collect(m, "entidad"), Filter(race="tyranids"))

@@ -101,9 +101,15 @@ class BulkTab(QWidget):
         self.rb_pct.setChecked(True)
         self.pct = _spin(-99, 1000, 1)
         self.pct.setValue(10)
+        self.cmb_base = QComboBox()
+        self.cmb_base.addItem("respecto al original", True)
+        self.cmb_base.addItem("sobre el valor actual", False)
+        self.cmb_base.setToolTip("Respecto al original: el % se calcula sobre el valor del mod original y reemplaza "
+                                 "los cambios anteriores (0 % lo devuelve al original). Sobre el valor actual: se "
+                                 "suma a lo que ya tiene.")
         self.rb_val = QRadioButton("Fijar en")
         self.val = _spin()
-        for w in (self.rb_pct, self.pct, self.rb_val, self.val):
+        for w in (self.rb_pct, self.pct, self.cmb_base, self.rb_val, self.val):
             h.addWidget(w)
         self.btn_prev = QPushButton("Vista previa")
         self.btn_prev.clicked.connect(self._preview)
@@ -209,7 +215,8 @@ class BulkTab(QWidget):
             return
         try:
             if self.rb_pct.isChecked():
-                self.bp = plan_bulk(self.win.index, elegidos, [stat], percent=self.pct.value(), scope=self._filtro())
+                self.bp = plan_bulk(self.win.index, elegidos, [stat], percent=self.pct.value(), scope=self._filtro(),
+                                    from_original=bool(self.cmb_base.currentData()))
             else:
                 self.bp = plan_bulk(self.win.index, elegidos, [stat], value=self.val.value(), scope=self._filtro())
             prev = self.bp.plan.preview()

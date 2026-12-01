@@ -232,54 +232,96 @@ class BulkPlan:
 
 
 def plan_bulk(index: Index, targets: list[Target], stat_keys: list[str], *, percent: float | None = None,
-              value: float | None = None, scope: Filter | None = None) -> BulkPlan:
-    """Plan para multiplicar (percent) o fijar (value) las estadísticas de todos los objetivos."""
+              value: float | None = None, scope: Filter | None = None, from_original: bool = False) -> BulkPlan:
+    """Plan para multiplicar (percent) o fijar (value) las estadísticas de todos los objetivos.
+
+    Con `from_original`, el porcentaje se aplica sobre el valor del mod original (como en el editor de
+    daño) y las operaciones anteriores de esos campos se quitan de las recetas: se puede subir o bajar
+    sin deshacer, y 0 % devuelve el valor original. Fijar un valor también reemplaza las anteriores."""
     from dawn_tool.patch.patchmod import PatchMod
-    from dawn_tool.patch.recipes import Operation, RecipeBook, get_field, new_recipe, set_field
+    from dawn_tool.patch.recipes import (Operation, RecipeBook, get_field, new_recipe, original_entry,
+                                         original_source, set_field)
 
     if (percent is None) == (value is None):
         raise ValueError("Indica un porcentaje o un valor, no los dos.")
     patch = PatchMod.require(index)
+    book = RecipeBook.load(patch.recipes_path, patch.base)
     stats = [STAT_BY_KEY[k] for k in stat_keys]
     cambio = f"{percent:+g} %" if percent is not None else f"= {value:g}"
+    if percent is not None and from_original:
+        cambio += " sobre el original"
     desc = (f"Edición masiva ({scope.describe() if scope else 'selección'}): "
             f"{', '.join(s.label.lower() for s in stats)} {cambio}, {len(targets)} archivos")
     bp = BulkPlan(patch.plan(desc))
     factor = 1 + percent / 100.0 if percent is not None else None
-    sin_campo = 0
+    reemplazar = from_original or value is not None
+    reemplazados: set[tuple[str, str]] = set()
+    sin_campo = sin_original = 0
     for t in targets:
         e = index.winner(t.path)
         if e is None:
             continue
         rgd = RgdFile.parse(e.read(), source=t.path)
+        base = None
+        if reemplazar:
+            oe = original_source(index, t.path, patch, book)
+            if oe is not None:
+                base = RgdFile.parse(oe.read(), source=t.path).root
         cambiado = False
         for s in stats:
             v = get_field(rgd.root, s.path)
             if not isinstance(v, float):
                 sin_campo += 1
                 continue
-            nuevo = round(v * factor, 3) if factor is not None else float(value)
-            if nuevo == v:
-                continue
-            set_field(rgd.root, s.path, nuevo)
-            cambiado = True
-            bp.rows.append(BulkRow(t.path, s.key, v, nuevo))
+            orig = get_field(base, s.path) if base is not None else None
+            if not isinstance(orig, float):
+                orig = None
             if factor is not None:
-                bp.operations.append(Operation(t.path, "multiplicar", s.path, factor, v, nuevo))
+                if from_original and orig is None:
+                    sin_original += 1
+                desde = orig if from_original and orig is not None else v
+                nuevo = round(desde * factor, 3)
             else:
-                bp.operations.append(Operation(t.path, "fijar", s.path, float(value), v, nuevo))
+                desde, nuevo = (orig if orig is not None else v), float(value)
+            if reemplazar and orig is not None:
+                reemplazados.add((vpaths.normalize(t.path), s.path))
+            if nuevo != v:
+                set_field(rgd.root, s.path, nuevo)
+                cambiado = True
+                bp.rows.append(BulkRow(t.path, s.key, v, nuevo))
+            if reemplazar and orig is not None and nuevo == orig:
+                continue   # vuelve al original: basta con quitar las operaciones anteriores
+            if nuevo == v and not (reemplazar and orig is not None):
+                continue
+            if factor is not None:
+                bp.operations.append(Operation(t.path, "multiplicar", s.path, factor, desde, nuevo))
+            else:
+                bp.operations.append(Operation(t.path, "fijar", s.path, float(value), desde, nuevo))
         if cambiado:
-            bp.plan.write(patch.data_rel(e.original), rgd.to_bytes())
+            data = rgd.to_bytes()
+            abajo = original_entry(index, t.path, patch.name)
+            if abajo is not None and data == abajo.read():
+                if (patch.folder / patch.data_rel(e.original)).is_file():
+                    bp.plan.delete(patch.data_rel(e.original))   # quedó igual al original
+            else:
+                bp.plan.write(patch.data_rel(e.original), data)
         if t.kind == "arma" and scope is not None and scope.race:
             otras = sorted({race_of(u) for u in t.users} - {scope.race, ""})
             if otras and cambiado:
                 bp.warnings.append(f"{t.name} también la usan unidades de {', '.join(otras)}: el cambio les afecta.")
     if sin_campo:
         bp.warnings.append(f"{sin_campo} valores no se cambian porque el archivo no tiene ese campo.")
-    if bp.operations:
-        book = RecipeBook.load(patch.recipes_path, patch.base)
-        bp.plan.write(patch.recipes_path.name,
-                      book.with_recipe(new_recipe(desc, "edición masiva", bp.operations)).to_bytes())
+    if sin_original:
+        bp.warnings.append(f"{sin_original} valores no tienen versión original (archivos nuevos del parche): "
+                           "el porcentaje se aplica sobre el valor actual.")
+    if bp.operations or reemplazados:
+        if reemplazados:
+            # Solo las operaciones de los campos cambiados que siguen en este plan o vuelven al original.
+            book = book.without(lambda o: o.op in ("multiplicar", "fijar")
+                                and (vpaths.normalize(o.archivo), o.campo) in reemplazados)
+        if bp.operations:
+            book = book.with_recipe(new_recipe(desc, "edición masiva", bp.operations))
+        bp.plan.write(patch.recipes_path.name, book.to_bytes())
     return bp
 
 

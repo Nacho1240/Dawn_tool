@@ -139,7 +139,7 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 ### Próxima sesión: etapa 8
 
 1. Etapa 8: detector de conflictos (10), empaquetador (8) con escritura de SGA y árbol tecnológico (9), en ese orden (el detector es el más barato).
-2. Opcional: la edición masiva sigue aplicando el % sobre el valor actual; se le puede dar el modo «respecto al original» del editor de daño si el usuario lo pide.
+2. Hecho (2026-12-01): la edición masiva también tiene el modo «respecto al original» (por defecto) y fijar un valor reemplaza las recetas anteriores del campo; `patch.recipes.original_source` da la versión original (también de las copias).
 3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
 
 Pendiente para etapas siguientes:

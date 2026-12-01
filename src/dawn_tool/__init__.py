@@ -4,4 +4,4 @@ La lógica (formatos, indexador, herramientas) no depende de la interfaz y se
 puede usar desde consola o desde Python.
 """
 
-__version__ = "0.4.0"
+__version__ = "1.0.0"

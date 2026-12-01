@@ -1,5 +1,24 @@
 # Cambios
 
+## 1.0.0 — 2026-12-01
+
+### Etapas 7 a 9
+- **Textos:** gestor de `.ucs` (editar en tabla, IDs libres, duplicados, textos que faltan o sin usar) y asistente de traducción que conserva lo traducido cuando el mod se actualiza.
+- **Comparar versiones** de un mod y **detector de conflictos** entre dos mods, campo por campo.
+- **Empaquetador:** valida el `.module` y arma el mod con un `.sga` escrito por Dawn Tool (comprobado en el juego), con prueba en el juego desde la interfaz.
+- **Árbol tecnológico:** qué produce cada edificio, qué pide cada cosa y qué no se puede conseguir; editor de producción, requisitos y **exclusiones** (descartar algo si se elige una investigación u otro addon). Avisa de los requisitos que no dejan arrancar el juego y de los que ocultan el botón.
+- **Clonado y trasplante entre mods:** análisis de dependencias (datos, modelo, texturas, iconos, eventos, efectos, sonidos, textos), copia con renombrado y renumeración de textos, requisitos rotos quitados y la unidad agregada a un edificio. Pestaña «Clonar y trasplantar» y comandos `dependencias`, `trasplantar` y `clonar`.
+
+### Pendientes cerrados
+- **Archivos dañados:** lista los modelos, texturas, eventos y sonidos que el juego no puede leer, y permite eliminar los sueltos con respaldo y deshacer.
+- **Herencia de los `.lua`** en «De dónde sale cada valor», comparada con el RGD compilado.
+- **La carpeta `Engine`** entra en el índice con la prioridad más baja.
+- **Ejecutable portable** (`packaging/dawn_tool.spec`): `DawnTool.exe` y `dawn-tool.exe`, sin Python.
+
+### Correcciones comprobadas en el juego
+- Quitar un requisito ahora borra sus campos: el juego los lee aunque el `$REF` diga `required_none`, y uno que quedó no lo dejaba arrancar («Fatal Data Error»). El intérprete del log explica ese error y el cuelgue al salir.
+- El lanzador espera a que Steam vuelva a abrir el juego.
+
 ## 0.4.0 — 2026-12-01
 
 ### Etapa 6: mejoras de herramientas

@@ -373,3 +373,22 @@ def test_modulo_rechazado_por_el_juego(tmp_path):
     assert f.severity == "error" and "DawnTool_DOW3G_Data_DC.module" in f.title
     assert "Reparar el .module" in f.action and len(f.lines) == 2
     assert not any(x.rule == "sin_regla" for x in d.findings)
+
+
+RUTA_VENERABLE = 'data:attrib\\sbps\\races\\inq\\venerable.rgd'
+
+
+def test_requisito_a_algo_que_no_existe():
+    lineas = [
+        "16:51:03.74   MOD -- Fatal Data Error loading ResearchPrerequisite - research item 'inq_branch' does not exist!",
+        "16:51:03.74   MOD -- Fatal Data Error loading RatioPrerequisite - entity 'inq_astra' does not exist!",
+        f"16:51:03.74   MOD -- Fatal Data Error for squad '{RUTA_VENERABLE}' 'squad_requirement_ext' extension!",
+        "16:51:03.74   WXP Mod Init -- Failed load for step: 'MOD Data Validation'",
+        "16:51:03.74   GAME -- Failed to initialize MOD 'MiMod'!",
+    ]
+    d = diagnose(WarningsLog.parse(_log("".join(x + chr(10) for x in lineas), cierre=False)))
+    f = next(x for x in d.findings if x.rule == "datos_fatales")
+    assert f.severity == "error" and len(f.lines) == 5
+    assert "venerable.rgd pide inq_branch (research item), inq_astra (entity)" in f.cause
+    assert f.files == ["attrib/sbps/races/inq/venerable.rgd"] and "Quitar requisito" in f.action
+    assert not any(x.rule == "sin_regla" for x in d.findings)

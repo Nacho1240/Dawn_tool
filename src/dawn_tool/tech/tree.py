@@ -64,6 +64,13 @@ _REQ_FIELDS = {
     name_hash("global_addon_name"): ADDON, name_hash("addon_name"): ADDON,
     name_hash("squad_name"): SQUAD,
 }
+_LEFTOVER_KIND = {
+    name_hash("structure_name"): "required_structure", name_hash("structure_name_either"): "required_structure_either",
+    name_hash("required_structure_name"): "required_structure_ratio", name_hash("research_name"): "required_research",
+    name_hash("research_name_either"): "required_research_either", name_hash("global_addon_name"):
+        "global_required_addon", name_hash("addon_name"): "local_required_addon", name_hash("squad_name"):
+        "required_squad",
+}
 _TROOPER = _h("squad_loadout_ext", "trooper_base", "type")
 _LEADERS = name_hash("squad_leader_ext")
 _LEADER_TYPE = _h("leader", "type")
@@ -80,6 +87,8 @@ class Req:
     negated: bool = False             # «no debe estar completa»
     display: bool = False
     values: dict[str, object] = field(default_factory=dict)   # otros campos (topes, cantidades)
+    absent: list[str] = field(default_factory=list)   # referencias a archivos que no existen: el juego no arranca
+    leftover: bool = False            # campos que quedaron en una ranura required_none (el juego los lee igual)
 
     @property
     def either(self) -> bool:
@@ -97,7 +106,12 @@ class Req:
         tipo = self.kind.replace("required_", "").replace("_", " ")
         extra = ", ".join(f"{k} {v:g}" if isinstance(v, float) else f"{k} {v}" for k, v in self.values.items())
         neg = "que NO esté completa: " if self.negated else ""
-        return f"{tipo}: {neg}{quien}" + (f" ({extra})" if extra else "") if quien else f"{tipo} ({extra})"
+        out = f"{tipo}: {neg}{quien}" + (f" ({extra})" if extra else "") if quien else f"{tipo} ({extra})"
+        if self.leftover:
+            out += " [quedó en una ranura vacía; el juego lo lee igual]"
+        if self.absent:
+            out += " [NO EXISTE: el juego no arranca]"
+        return out
 
 
 @dataclass
@@ -196,6 +210,24 @@ class TechTree:
             malos.append(Unreachable(n.path, razon, cat))
         return ok, malos
 
+    def in_use(self, path: str) -> bool:
+        """¿Lo usa algo del juego? (lo produce un edificio, lo invoca una habilidad, es miembro de un squad o
+        es un edificio de la carpeta de su raza)."""
+        n = self.nodes[path]
+        if n.produced_by or n.summoned_by or n.member_of:
+            return True
+        folder = self.races.get(n.race, {}).get("building_path")
+        return n.kind == EDIFICIO and bool(folder) and path.startswith(folder)
+
+    def fatal(self, *, only_used: bool = True) -> list[tuple[str, Req]]:
+        """Requisitos que nombran algo que no existe, de cualquier raza: el juego no arranca («MOD -- Fatal
+        Data Error loading ResearchPrerequisite - research item 'x' does not exist!»). Con `only_used`, solo
+        los de cosas en uso: 3rd Generation trae `ork_squad_kustim_stompa`, que pide una investigación que no
+        existe y no lo produce nadie, y el juego arranca; el Dreadnought Venerable trasplantado, que el Librarium
+        sí producía, no lo dejó arrancar. **[verificar que el juego valide solo lo que está en uso]**"""
+        return [(p, r) for p, n in sorted(self.nodes.items()) for r in n.requires
+                if r.absent and (not only_used or self.in_use(p))]
+
     def _met(self, r: Req, ok: set[str], who: str = "") -> bool:
         if not r.links:
             return True
@@ -222,6 +254,9 @@ class TechTree:
         for r in n.requires:
             if self._met(r, ok, n.path):
                 continue
+            if r.absent:
+                return (f"Requiere {', '.join(r.absent)}, que no existe en el mod: el juego no arranca "
+                        f"(«Fatal Data Error»)")
             if r.missing and not r.targets:
                 return f"Requiere {', '.join(r.missing)}, que no existe en el mod"
             faltan = [t for t in r.targets if t not in ok]
@@ -311,9 +346,17 @@ def build(index: Index, texts: dict[int, str] | None = None, progress: Progress 
         for _k, d in sorted(reqs.items(), key=lambda kv: _REQ[kv[0][-1]]):
             ref = d.get((_REF,), "")
             tipo = vpaths.name(vpaths.normalize(ref)).removesuffix(".lua") if isinstance(ref, str) and ref else "?"
+            sobra = False
             if tipo in ("required_none", "?"):
-                continue
-            r = Req(tipo, [], [], display=bool(d.get((_DISPLAY,), False)), negated=bool(d.get((_NEGATED,), False)))
+                # El juego no mira el $REF: si quedaron campos de destino, los lee como un requisito
+                # (comprobado: «Fatal Data Error loading ResearchPrerequisite» por un research_name sobrante).
+                campo = next((sub[0] for sub, v in d.items() if len(sub) == 1 and sub[0] in _LEFTOVER_KIND
+                              and isinstance(v, str) and v.strip()), None)
+                if campo is None:
+                    continue
+                tipo, sobra = _LEFTOVER_KIND[campo], True
+            r = Req(tipo, [], [], display=bool(d.get((_DISPLAY,), False)), negated=bool(d.get((_NEGATED,), False)),
+                    leftover=sobra)
             for sub, v in d.items():
                 if len(sub) != 1 or sub[0] in (_REF, _DISPLAY, _NEGATED):
                     continue
@@ -323,6 +366,8 @@ def build(index: Index, texts: dict[int, str] | None = None, progress: Progress 
                         t = resolver(_REQ_FIELDS[sub[0]], v, node.race)
                         (r.targets if t and t in tree.nodes else r.missing).append(t if t and t in tree.nodes
                                                                                     else v)
+                        if t is None:
+                            r.absent.append(v)
                 elif isinstance(v, (float, int)) and not isinstance(v, bool):
                     r.values[_nombre_campo(sub[0])] = v
             node.requires.append(r)

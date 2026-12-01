@@ -48,6 +48,8 @@ class CopyPlan:
     warnings: list[str] = field(default_factory=list)
     clone: bool = False
     description: str = ""
+    drop_broken: bool = True    # quitar los requisitos que apuntan a algo que el destino no tiene
+    dropped: list[str] = field(default_factory=list)   # 'archivo: requisito' quitados (se llena en build_plan)
 
     @property
     def text_count(self) -> int:
@@ -111,12 +113,13 @@ def main_doc(cat):
 
 
 def plan_transplant(an: A.Analysis, src: Index, dst: Index, dst_cat, *, prefix: str,
-                    texts: str = "renumerar") -> CopyPlan:
+                    texts: str = "renumerar", drop_broken: bool = True) -> CopyPlan:
     """Qué se copia y con qué nombre. `an` sale de analysis.analyze con los catálogos de textos."""
     prefix = re.sub(r"[^a-z0-9_]", "_", prefix.strip().lower()).strip("_")
     if not prefix:
         raise DawnToolError("Falta el prefijo para los archivos que chocan.")
-    cp = CopyPlan(src, dst, description=f"Trasplante de {', '.join(_stem(r) for r in an.tree.roots)} desde {an.src}")
+    cp = CopyPlan(src, dst, description=f"Trasplante de {', '.join(_stem(r) for r in an.tree.roots)} desde {an.src}",
+                  drop_broken=drop_broken)
     copiar = [f for f in an.files if f.status in (A.FALTA, A.CHOCA)]
     tomados = set()
 
@@ -181,9 +184,14 @@ def plan_transplant(an: A.Analysis, src: Index, dst: Index, dst_cat, *, prefix: 
                 cp.new_texts.setdefault(main, {})[nuevo] = por_id[viejo]
     broken = an.broken_requirements
     if broken:
-        cp.warnings.append(f"{len({r.ref.target or r.ref.value for r in broken})} requisitos apuntan a algo que el "
-                           f"destino no tiene: la unidad no se podrá conseguir hasta cambiarlos con el editor del "
-                           f"árbol.")
+        n = len({r.ref.target or r.ref.value for r in broken})
+        if drop_broken:
+            cp.warnings.append(f"{n} requisitos apuntan a algo que el destino no tiene y se quitan de la copia: con "
+                               f"ellos el juego no arranca («Fatal Data Error»). Revisa después en «Árbol» si hace "
+                               f"falta poner otros.")
+        else:
+            cp.warnings.append(f"{n} requisitos apuntan a algo que el destino no tiene: así EL JUEGO NO ARRANCA "
+                               f"(«Fatal Data Error») hasta quitarlos o cambiarlos con el editor del árbol.")
     return cp
 
 
@@ -246,15 +254,22 @@ def _screen_name_id(root: RgdTable) -> int | None:
 
 
 def rewrite_rgd(data: bytes, path: str, finder, race: str, renames: dict[str, str],
-                text_ids: dict[int, int]) -> tuple[RgdFile, list[tuple[tuple[int, ...], object, object]]]:
+                text_ids: dict[int, int], broken=None) -> tuple[RgdFile, list[tuple[tuple[int, ...], object, object]]]:
     """El RGD con las referencias a archivos renombrados y los IDs de texto cambiados; y la lista de cambios
-    (ruta de hashes, antes, después)."""
+    (ruta de hashes, antes, después). Con `broken(destino)` → True, la ranura de ese requisito se vacía
+    (`$REF` a required_none y sin sus campos, porque el juego lee los campos aunque el `$REF` diga otra cosa);
+    esos cambios van con `después` = None para los campos quitados."""
     rgd = RgdFile.parse(data, source=path)
     cambios = []
+    vaciar: list[tuple[int, ...]] = []
     for fp, t, v in list(rgd.root.walk()):
         if not isinstance(v, str):
             continue
         cat, targets = D.resolve_value(finder, fp, v, race)
+        if cat == D.REQ and broken is not None and broken(targets[0] if targets else None):
+            if fp[:-1] not in vaciar:
+                vaciar.append(fp[:-1])
+            continue
         nuevo = None
         if cat == D.TEXT and int(targets[0]) in text_ids:
             nuevo = f"${text_ids[int(targets[0])]}"
@@ -270,6 +285,24 @@ def rewrite_rgd(data: bytes, path: str, finder, race: str, renames: dict[str, st
                 tabla = tabla[h]
             tabla.set_typed(fp[-1], t, type(v)(nuevo))
             cambios.append((fp, v, nuevo))
+    from dawn_tool.formats.rgd_hash import name_hash
+    from dawn_tool.tech.edit import NONE_REF
+    ref, disp = name_hash("$REF"), name_hash("is_display_requirement")
+    for slot in vaciar:
+        tabla = rgd.root
+        for h in slot:
+            tabla = tabla[h]
+        for h in list(tabla.hashes()):
+            if h not in (ref, disp):
+                cambios.append((slot + (h,), tabla[h], None))
+                del tabla[h]
+        antes = tabla.get(ref)
+        if antes != NONE_REF:
+            if ref in tabla:
+                tabla.set_typed(ref, tabla.type_of(ref), NONE_REF)
+            else:
+                tabla[ref] = NONE_REF
+            cambios.append((slot + (ref,), antes, NONE_REF))
     return rgd, cambios
 
 
@@ -282,6 +315,12 @@ def build_plan(cp: CopyPlan, patch, dst_cat=None, *, label=None, production: lis
     finder = D._Finder(cp.src)
     plan = patch.plan(cp.description)
     ops: list[Operation] = []
+    copiados = {s for s, _d in cp.files}
+    broken = None
+    if cp.drop_broken and not cp.clone:
+        def broken(target):
+            return target is None or (target not in cp.dst and target not in copiados)
+    cp.dropped = []
     for s, d in cp.files:
         e = cp.src.winner(s)
         if e is None:
@@ -289,12 +328,16 @@ def build_plan(cp: CopyPlan, patch, dst_cat=None, *, label=None, production: lis
         nombre = e.original if d == s else _renamed(e.original.replace("\\", "/"), _stem(d))
         data = e.read()
         if s.endswith(".rgd"):
-            rgd, cambios = rewrite_rgd(data, s, finder, race_of(s), cp.renames, cp.text_ids)
+            rgd, cambios = rewrite_rgd(data, s, finder, race_of(s), cp.renames, cp.text_ids, broken)
             if cambios:
                 data = rgd.to_bytes()
+            cp.dropped += [f"{d}: {'/'.join(lab(h) for h in fp)} = {a}" for fp, a, b in cambios
+                           if b is None and isinstance(a, str) and a.strip()]
             if cp.clone:
                 ops.append(Operation(d, "copiar", valor=s))
-                ops += [Operation(d, "fijar", "/".join(lab(h) for h in fp), b, a, b) for fp, a, b in cambios]
+                ops += [Operation(d, "fijar", "/".join(lab(h) for h in fp), b, a, b) if b is not None
+                        else Operation(d, "quitar", "/".join(lab(h) for h in fp), None, a, None)
+                        for fp, a, b in cambios]
         if not cp.clone:
             ops.append(Operation(d, "traer", valor=f"{cp.src.resolved.name}:{s}"))
         plan.write(patch.data_rel(nombre), data)

@@ -184,12 +184,43 @@ def test_editar_el_arbol_y_guardar_en_el_parche(tmp_path):
     assert [r.kind for r in reqs] == ["required_research", "required_squad_cap"]
     assert reqs[0].targets == [granadas] and not reqs[0].negated
     [receta] = RecipeBook.load(patch.recipes_path).recetas
-    assert receta.origen == "árbol tecnológico" and all(o.op == "fijar" for o in receta.operaciones)
+    assert receta.origen == "árbol tecnológico"
+    # quitar el requisito del addon borra su campo (el juego lee los campos aunque el $REF diga required_none)
+    assert {(o.op, o.campo.split("/")[-1]) for o in receta.operaciones if o.op == "quitar"} == {
+        ("quitar", "global_addon_name")}
+    ranura = R.parse(i2.read(marine)).root["squad_requirement_ext"]["requirements"]["required_1"]
+    assert "global_addon_name" not in ranura and ranura["research_name"] == "research\\orden_granadas.lua"
     rp = plan_reapply(i2, patch, RecipeBook.load(patch.recipes_path))
     assert not rp.skipped
     s2 = TreeEditSession(i2, t2)
     s2.remove_production(cuartel, heroe)
     assert s2.changes[0].operations[0].valor == ""
+    i2.close()
+
+
+def test_campos_sobrantes_en_una_ranura_vacia(tmp_path):
+    # Lo que rompió el juego: required_none con un research_name que quedó (versión anterior del editor)
+    from dawn_tool.tech.edit import TreeEditSession
+    g, idx, patch = _parche(tmp_path)
+    marine = "attrib/sbps/races/orden/orden_squad_marine.rgd"
+    f = RgdFile.parse(idx.read(marine))
+    ranura = f.root["squad_requirement_ext"]["requirements"]["required_1"]
+    ranura["$REF"] = "requirements\\required_none.lua"
+    ranura["research_name"] = "orden_inexistente"
+    destino = g / "DawnTool_MiMod" / "Data" / "attrib" / "sbps" / "races" / "orden"
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "orden_squad_marine.rgd").write_bytes(f.to_bytes())
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    tr = T.build(i2)
+    [(p, r)] = tr.fatal()
+    assert p == marine and r.leftover and r.absent == ["orden_inexistente"]
+    assert "el juego no arranca" in r.describe(tr.label)
+    s = TreeEditSession(i2, tr)
+    assert s.leftover_slots(marine) == [1]
+    ch = s.remove_requirement(marine, 1)
+    assert {o.op for o in ch.operations} == {"quitar"}
+    limpia = s.files[marine].root["squad_requirement_ext"]["requirements"]["required_1"]
+    assert "research_name" not in limpia and "global_addon_name" not in limpia
     i2.close()
 
 

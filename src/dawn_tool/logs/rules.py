@@ -785,6 +785,49 @@ def _r_ia(c: _Ctx) -> None:
                       details=[f"la pide {p}" for p in ais] + [f"la tiene {p}" for p in rgds[:10]]))
 
 
+_FATAL_PRE = re.compile(r"^Fatal Data Error loading (\w+?)Prerequisite - (.+?) '(.+?)' does not exist!")
+_FATAL_EXT = re.compile(r"^Fatal Data Error for (\w+) '(.+?)' '(.+?)' extension!")
+_FATAL_FIN = re.compile(r"(Failed load for step: 'MOD Data Validation'|Failed load for step: 'Mod Init'|"
+                        r"Failed to initialize MOD '.+?'!|Failed to init MOD!)")
+
+
+def _r_datos_fatales(c: _Ctx) -> None:
+    """Un requisito que nombra algo que no existe: el juego no arranca (2026-12-01, un trasplante con requisitos
+    a edificios e investigaciones que el destino no tiene; uno estaba en una ranura required_none con el campo
+    sobrante, y el juego lo leyó igual)."""
+    faltan, archivos, lines = [], [], []
+    for i, e in enumerate(c.log.entries):
+        m = _FATAL_PRE.match(e.message)
+        if m:
+            c.used.add(i)
+            lines.append(e.line)
+            faltan.append(f"{m.group(3)} ({m.group(2)})")
+            continue
+        m = _FATAL_EXT.match(e.message)
+        if m:
+            c.used.add(i)
+            lines.append(e.line)
+            try:
+                archivos.append(vpaths.normalize(m.group(2)))
+            except ValueError:
+                archivos.append(m.group(2))
+            continue
+        if lines and _FATAL_FIN.search(e.full()):
+            c.used.add(i)
+            lines.append(e.line)
+    if not lines:
+        return
+    quien = ", ".join(vpaths.name(a) for a in archivos) or "un archivo del mod"
+    c.add(Finding(
+        "datos_fatales", "error", "El juego no arrancó: un requisito nombra algo que no existe",
+        f"{quien} pide {', '.join(faltan) or 'algo'}, que no existe en el mod. Al validar los datos, el juego se "
+        "detiene con «Fatal Data Error» y no abre el mod. El juego lee los campos del requisito aunque su $REF diga "
+        "required_none, así que un campo que quedó en una ranura vacía también cuenta.",
+        "En «Árbol», calcula el árbol y mira el grupo «Hacen que el juego no arranque»: elige el archivo y usa "
+        "«Quitar requisito…» (o «Cambiar requisito…» para que pida algo que sí existe). Guarda en el parche y vuelve "
+        "a probar.", lines=lines, files=[a for a in archivos if a.endswith(".rgd")]))
+
+
 def _r_sin_regla(c: _Ctx) -> None:
     resto = [(i, e) for i, e in enumerate(c.log.entries) if i not in c.used and _ERRORISH.search(e.full())]
     if not resto:
@@ -797,7 +840,7 @@ def _r_sin_regla(c: _Ctx) -> None:
                   details=[f"{n}×  {t}" for t, n in tipos.most_common(50)]))
 
 
-RULES = [_r_cierre, _r_mod_rechazado, _r_mod, _r_carpetas, _r_ucs_superpuesto, _r_textos, _r_archivos, _r_d3d, _r_scar, _r_ia,
+RULES = [_r_datos_fatales, _r_cierre, _r_mod_rechazado, _r_mod, _r_carpetas, _r_ucs_superpuesto, _r_textos, _r_archivos, _r_d3d, _r_scar, _r_ia,
          _r_tiempos, _r_sin_regla]
 
 

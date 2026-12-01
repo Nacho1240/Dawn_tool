@@ -89,6 +89,11 @@ class TransplantTab(QWidget):
         self.chk_textos.setToolTip("Útil cuando el destino ya trae la traducción del mismo texto. Si no, el texto "
                                    "del origen se agrega con un ID nuevo.")
         f.addRow(self.chk_textos)
+        self.chk_requisitos = QCheckBox("Quitar los requisitos que apuntan a algo que el destino no tiene")
+        self.chk_requisitos.setChecked(True)
+        self.chk_requisitos.setToolTip("Con un requisito a un edificio, investigación o addon que no existe, el juego "
+                                       "no arranca («Fatal Data Error»). Después puedes poner otros en «Árbol».")
+        f.addRow(self.chk_requisitos)
         dv.addWidget(self.grp_tras)
 
         self.grp_clon = QGroupBox("Opciones del clonado")
@@ -312,7 +317,8 @@ class TransplantTab(QWidget):
             else:
                 cat = self.cats[1]
                 cp = C.plan_transplant(self.analysis, self.src, dst, cat, prefix=self.txt_prefijo.text(),
-                                       texts="destino" if self.chk_textos.isChecked() else "renumerar")
+                                       texts="destino" if self.chk_textos.isChecked() else "renumerar",
+                                       drop_broken=self.chk_requisitos.isChecked())
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
@@ -324,7 +330,8 @@ class TransplantTab(QWidget):
 
         def listo(plan) -> None:
             self._botones()
-            lineas = [cp.summary()] + [f"Aviso: {w}" for w in cp.warnings] + [""] + preview_lines(plan)
+            lineas = [cp.summary()] + [f"Aviso: {w}" for w in cp.warnings]
+            lineas += [f"Requisito quitado: {x}" for x in cp.dropped] + [""] + preview_lines(plan)
             texto = ("Se copia la unidad en el mod de parches, con una receta. El mod original no se toca y se "
                      "puede deshacer desde la pestaña «Parche».")
             if confirmar(self, "Clonar la unidad" if clon else f"Traer la unidad de {self.src_name}", texto, lineas):

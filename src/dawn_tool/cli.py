@@ -402,6 +402,8 @@ def _mostrar_y_aplicar(args, cp, plan) -> int:
     print(cp.summary())
     for w in cp.warnings:
         print(f"[aviso] {w}")
+    for x in cp.dropped:
+        print(f"[requisito quitado] {x}")
     filas = plan.preview()
     print(f"\nVista previa ({len(filas)} archivos en el parche):")
     for f in filas[:args.mostrar]:
@@ -452,7 +454,8 @@ def _cmd_trasplantar(args: argparse.Namespace) -> int:
     cat_d = TextCatalog.load(rd)
     an = A.analyze(D.build(src, [raiz], label=build_dictionary(src).label), src, dst, TextCatalog.load(rs), cat_d)
     cp = C.plan_transplant(an, src, dst, cat_d, prefix=args.prefijo or C.default_prefix(rs.name),
-                           texts="destino" if args.textos_destino else "renumerar")
+                           texts="destino" if args.textos_destino else "renumerar",
+                           drop_broken=not args.conservar_requisitos)
     edificio = D.find_root(dst, args.edificio) if args.edificio else None
     if args.edificio and edificio is None:
         print(f"No se encontró el edificio «{args.edificio}» en el destino.")
@@ -555,6 +558,8 @@ def build_parser() -> argparse.ArgumentParser:
     tp.add_argument("--prefijo", help="prefijo para los archivos que chocan (por defecto, del nombre del origen)")
     tp.add_argument("--textos-destino", action="store_true",
                     help="si un ID de texto ya existe en el destino, usar su texto en vez de renumerar")
+    tp.add_argument("--conservar-requisitos", action="store_true",
+                    help="no quitar los requisitos a cosas que el destino no tiene (el juego no arrancará)")
     tp.add_argument("--edificio", help="edificio del destino que la produce (ruta o nombre)")
     tp.add_argument("--aplicar", action="store_true", help="escribir en el parche (si no, solo vista previa)")
     tp.add_argument("--mostrar", type=int, default=30, help="cuántos archivos de la vista previa mostrar (30)")

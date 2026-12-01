@@ -21,7 +21,7 @@ Operaciones: `multiplicar` (número × valor, redondeado a 3 decimales como el
 editor de daño), `fijar` (pone el valor) y `copiar` (crea `archivo` como copia
 de `valor`), más `texto` para los `.ucs` (`archivo` es la copia en el parche,
 `Locale/<idioma>/<x>.ucs`; `campo`, el ID; `valor`, el texto; ver
-texts/catalog.py), y `traer` para un archivo copiado desde otro mod (trasplante;
+texts/catalog.py), `quitar` (borra `campo`; `antes` guarda su valor), y `traer` para un archivo copiado desde otro mod (trasplante;
 `valor` es `'<mod>:<ruta>'`). Al volver a aplicar, un archivo traído se deja como
 está: no hay una versión del mod debajo de la que partir. Los campos se escriben
 con nombres separados por `/`; un campo sin nombre conocido va como `0x` + hash.
@@ -50,7 +50,7 @@ from dawn_tool.safety.transaction import ChangePlan
 from dawn_tool.vfs import paths as vpaths
 
 FORMAT_VERSION = 1
-OPS = ("multiplicar", "fijar", "copiar", "texto", "traer")
+OPS = ("multiplicar", "fijar", "copiar", "texto", "traer", "quitar")
 
 
 @dataclass
@@ -69,6 +69,8 @@ class Operation:
             return f"{self.archivo}: copia de {self.valor}"
         if self.op == "traer":
             return f"{self.archivo}: traído de {self.valor}"
+        if self.op == "quitar":
+            return f"{self.archivo} · {self.campo}: se quita (valía {f(self.antes)})"
         if self.op == "multiplicar":
             pct = (float(self.valor) - 1) * 100
             return f"{self.archivo} · {self.campo}: ×{self.valor:g} ({pct:+.4g} %), {f(self.antes)} → {f(self.despues)}"
@@ -166,6 +168,14 @@ def set_field(root: RgdTable, campo: str, value: object) -> None:
         t[k] = value
 
 
+def del_field(root: RgdTable, campo: str) -> None:
+    """Quita un campo (si está)."""
+    parts = campo.split("/")
+    t = get_field(root, "/".join(parts[:-1])) if len(parts) > 1 else root
+    if isinstance(t, RgdTable) and _key(parts[-1]) in t:
+        del t[_key(parts[-1])]
+
+
 def _same(a: object, b: object) -> bool:
     if isinstance(a, float) and isinstance(b, (float, int)) and not isinstance(b, bool):
         return math.isclose(a, float(b), rel_tol=1e-6, abs_tol=1e-6)
@@ -260,6 +270,14 @@ def plan_reapply(index: Index, patch, book: RecipeBook) -> ReapplyPlan:
                 rp.rows.append(ReapplyRow(recipe.id, op, False, "el archivo ya no existe en el mod"))
                 continue
             actual = get_field(rgd.root, op.campo)
+            if op.op == "quitar":
+                if actual is not None and not isinstance(actual, RgdTable) and not _same(actual, op.antes):
+                    rp.rows.append(ReapplyRow(recipe.id, op, False, f"el original cambió: ahora vale {actual!r}; "
+                                                                    "no se quita"))
+                    continue
+                del_field(rgd.root, op.campo)
+                rp.rows.append(ReapplyRow(recipe.id, op, True))
+                continue
             if not _same(actual, op.antes):
                 rp.rows.append(ReapplyRow(recipe.id, op, False, f"el original cambió: ahora vale {actual!r} y la "
                                                                 f"receta esperaba {op.antes!r}; no se pisa"))

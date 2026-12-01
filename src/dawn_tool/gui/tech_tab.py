@@ -181,6 +181,21 @@ class TechTab(QWidget):
         cats = {T.ERROR: [], T.INVOCADA: [], T.SIN_USO: [], T.CAMPANA: []}
         for m in malos:
             cats[m.category].append(m)
+        fatales = tr.fatal()
+        if fatales:
+            # de todo el mod, no solo de esta raza: uno solo basta para que el juego no arranque
+            raiz = QTreeWidgetItem(self.problemas, [f"Hacen que el juego no arranque ({len(fatales)})", ""])
+            raiz.setForeground(0, _MAL)
+            for path, r in fatales:
+                motivo = (f"Requiere {', '.join(r.absent)}, que no existe («Fatal Data Error» al arrancar). "
+                          "Quita o cambia ese requisito.")
+                if r.leftover:
+                    motivo += " Está en una ranura vacía que conservó el campo: quitarlo otra vez la limpia."
+                it = QTreeWidgetItem(raiz, [tr.label(path), motivo])
+                it.setData(0, _RUTA, path)
+                it.setToolTip(1, motivo)
+                it.setForeground(0, _MAL)
+            raiz.setExpanded(True)
         for cat, titulo in ((T.ERROR, "No se pueden conseguir"), (T.INVOCADA, "Las crea una habilidad o un script"),
                             (T.SIN_USO, "Investigaciones y addons que ningún edificio tiene (sin usar)"),
                             (T.CAMPANA, "Versiones de campaña o escenario")):
@@ -297,15 +312,17 @@ class TechTab(QWidget):
     def _elegir_requisito(self, titulo: str, solo_editables: bool) -> int | None:
         from dawn_tool.patch.recipes import get_field
         from dawn_tool.tech.edit import REQ_LABEL, REQ_TYPES, TARGET_FIELDS
+        sobrantes = set() if solo_editables else set(self.sesion.leftover_slots(self._sel))
         slots = [(k, t, r) for k, t, r in self.sesion.requirement_slots(self._sel)
-                 if t not in ("required_none", "?") and (not solo_editables or t in REQ_TYPES)]
+                 if (t not in ("required_none", "?") and (not solo_editables or t in REQ_TYPES)) or k in sobrantes]
         if not slots:
             QMessageBox.information(self, "Dawn Tool", "No tiene requisitos que se puedan cambiar así.")
             return None
         etiquetas = []
         for k, t, tabla in slots:   # tal como está en la sesión, con los cambios sin guardar
             destinos = [v for c in sorted(TARGET_FIELDS) if isinstance(v := get_field(tabla, c), str) and v.strip()]
-            etiquetas.append(f"{k}: {REQ_LABEL.get(t, t)}" + (f" — {', '.join(destinos)}" if destinos else ""))
+            nombre = "vacío, pero con campos que el juego lee" if k in sobrantes else REQ_LABEL.get(t, t)
+            etiquetas.append(f"{k}: {nombre}" + (f" — {', '.join(destinos)}" if destinos else ""))
         elegido, ok = QInputDialog.getItem(self, "Dawn Tool", titulo, etiquetas, 0, False)
         return slots[etiquetas.index(elegido)][0] if ok else None
 

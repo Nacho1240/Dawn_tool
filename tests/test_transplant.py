@@ -198,6 +198,10 @@ def test_trasplante_renombra_lo_que_choca_y_renumera_textos(tmp_path):
         "weapon\\origen_orden_rifle.lua"
     assert ent["ui_ext"]["screen_name_id"] == "$103"
     assert RgdFile.parse(i2.read("attrib/weapon/orden_rifle.rgd")).root["ui_info"]["screen_name_id"] == "$7"
+    # el requisito del HQ, que el destino no tiene, se vació: sin él el juego no arrancaría
+    ranura = RgdFile.parse(i2.read(SQUAD)).root["squad_requirement_ext"]["requirements"]["required_1"]
+    assert ranura["$REF"] == "requirements\\required_none.lua" and "structure_name" not in ranura
+    assert [x.split(": ")[0] for x in cp.dropped] == [SQUAD]
     assert RgdFile.parse(i2.read(CUARTEL)).root["spawner_ext"]["squad_table"]["squad_02"] == \
         "sbps\\races\\orden\\orden_squad_x.lua"
     cat2 = TextCatalog.load(resolve(g, "DawnTool_Destino"))

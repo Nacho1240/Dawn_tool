@@ -9,9 +9,12 @@ una actualización del mod con «Volver a aplicar las recetas».
   `addon_ext/addons/addon_NN`. Agregar usa la primera ranura vacía (o una nueva al final); quitar deja la
   ranura vacía (`""`), como las que trae el juego.
 - Requisitos (`required_N`): cambiar el destino escribe el campo del tipo (`structure_name`,
-  `research_name`…); quitar pone su `$REF` en `requirements\\required_none.lua`, que es como el juego marca una
-  ranura vacía **[verificar que el juego ignore los campos que quedan]**; agregar usa una ranura `required_none`
-  y escribe el `$REF` y los campos del tipo con los valores más comunes del mod.
+  `research_name`…); quitar pone su `$REF` en `requirements\\required_none.lua` y **borra los demás campos**
+  (recetas `quitar`): el juego no mira el `$REF`, lee los campos que haya, y un `research_name` que quedó en
+  una ranura vacía dio «Fatal Data Error» al arrancar (comprobado el 2026-12-01). Una ranura `required_none`
+  con campos sobrantes (de una versión anterior de Dawn Tool) también se puede «quitar» para limpiarla.
+  Agregar usa una ranura `required_none`, escribe el `$REF` y los campos del tipo con los valores más comunes
+  del mod y quita los que sobren de otro tipo.
 - Las referencias se escriben como las del juego: `sbps\\races\\chaos\\chaos_havoc_squad.lua`.
 """
 
@@ -22,8 +25,9 @@ from dataclasses import dataclass, field
 
 from dawn_tool.errors import DawnToolError
 from dawn_tool.formats.rgd import RgdFile, RgdTable
+from dawn_tool.formats.rgd_hash import name_hash
 from dawn_tool.index.indexer import Index
-from dawn_tool.patch.recipes import Operation, RecipeBook, get_field, new_recipe, set_field
+from dawn_tool.patch.recipes import Operation, RecipeBook, del_field, get_field, new_recipe, set_field
 from dawn_tool.tech import tree as T
 from dawn_tool.vfs import paths as vpaths
 
@@ -47,6 +51,11 @@ REQ_TYPES = {
 TARGET_FIELDS = {"structure_name", "structure_name_either", "structure_name_or", "required_structure_name",
                  "research_name", "research_name_either", "research_name_or", "global_addon_name", "addon_name",
                  "squad_name"}
+_FIELD_NAME = {name_hash(n): n for n in TARGET_FIELDS | {
+    "research_must_not_be_complete", "hide_the_button_when_failed", "replace_when_done", "min_count",
+    "max_count", "max_squad_cap", "max_cumulative_squad_cap", "max_support_cap", "is_display_requirement",
+    "$REF", "ui_name", "structure_ratio", "my_structure_count", "their_structure_count"}}
+_SLOT_BASE = {name_hash("$REF"), name_hash("is_display_requirement")}
 REQ_LABEL = {"required_structure": "edificio", "required_research": "investigación",
              "global_required_addon": "addon (en cualquier edificio)", "local_required_addon": "addon (en este edificio)",
              "required_squad": "squad"}
@@ -189,11 +198,40 @@ class TreeEditSession:
         self.changes.append(ch)
         return ch
 
+    def _quitar(self, path: str, campo: str, ops: list[Operation]) -> None:
+        rgd = self._rgd(path)
+        antes = get_field(rgd.root, campo)
+        if antes is None:
+            return
+        del_field(rgd.root, campo)
+        ops.append(Operation(path, "quitar", campo, None, antes, None))
+
+    def _vaciar_ranura(self, node: str, base: str, conservar: set[str], ops: list[Operation]) -> None:
+        """Quita de la ranura todos los campos salvo `$REF`, `is_display_requirement` y `conservar`. El juego
+        no mira el `$REF`: lee los campos que haya (comprobado: un `research_name` que quedó en una ranura
+        `required_none` dio «Fatal Data Error» al arrancar)."""
+        t = get_field(self._rgd(node).root, base)
+        if not isinstance(t, RgdTable):
+            return
+        guardar = {name_hash(n) for n in {"$REF", "is_display_requirement"} | conservar}
+        for h in list(t.hashes()):
+            if h not in guardar:
+                self._quitar(node, f"{base}/{_FIELD_NAME.get(h, f'0x{h:08x}')}", ops)
+
+    def leftover_slots(self, node: str) -> list[int]:
+        """Ranuras `required_none` con campos de otro requisito que quedaron: el juego los sigue leyendo."""
+        return [k for k, t, r in self.requirement_slots(node)
+                if t == "required_none" and any(h not in _SLOT_BASE for h in r.hashes())]
+
     def remove_requirement(self, node: str, slot: int) -> Change:
-        if slot not in {k for k, t, _r in self.requirement_slots(node) if t != "required_none"}:
+        if slot not in {k for k, t, _r in self.requirement_slots(node) if t != "required_none"} \
+                and slot not in self.leftover_slots(node):
             raise DawnToolError(f"No hay un requisito {slot} que quitar.")
         ops: list[Operation] = []
-        self._fijar(node, f"{self._req_root(node)}/required_{slot}/$REF", NONE_REF, ops)
+        base = f"{self._req_root(node)}/required_{slot}"
+        if get_field(self._rgd(node).root, f"{base}/$REF") != NONE_REF:
+            self._fijar(node, f"{base}/$REF", NONE_REF, ops)
+        self._vaciar_ranura(node, base, set(), ops)
         ch = Change(f"{self.tree.label(node)}: se quita el requisito {slot}", node, ops)
         self.changes.append(ch)
         return ch
@@ -214,11 +252,9 @@ class TreeEditSession:
         ops: list[Operation] = []
         self._fijar(node, f"{base}/$REF", f"requirements\\{tipo}.lua", ops)
         self._fijar(node, f"{base}/{campo}", ref_for(target), ops)
-        # una ranura reusada puede traer el destino de un requisito anterior de otro tipo: se vacía
-        for otro in TARGET_FIELDS - {campo}:
-            v = get_field(self._rgd(node).root, f"{base}/{otro}")
-            if isinstance(v, str) and v.strip():
-                self._fijar(node, f"{base}/{otro}", "", ops)
+        # una ranura reusada puede traer campos de un requisito anterior de otro tipo: se quitan, porque el juego
+        # los lee aunque el $REF diga otra cosa
+        self._vaciar_ranura(node, base, {campo} | set(defaults), ops)
         for c, v in defaults.items():
             if get_field(self._rgd(node).root, f"{base}/{c}") is None:
                 self._fijar(node, f"{base}/{c}", v, ops)

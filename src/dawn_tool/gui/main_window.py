@@ -70,6 +70,9 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.textures_tab import TexturesTab
         self.tab_tex = TexturesTab(self)
         self.tabs.addTab(self.tab_tex, "Texturas")
+        from dawn_tool.gui.texts_tab import TextsTab
+        self.tab_txt = TextsTab(self)
+        self.tabs.addTab(self.tab_txt, "Textos")
         from dawn_tool.gui.errors_tab import ErrorsTab
         self.tab_err = ErrorsTab(self)
         self.tabs.addTab(self.tab_err, "Errores")
@@ -183,6 +186,7 @@ class MainWindow(QMainWindow):
         self.tab_err.cargar()
         self.tab_patch.cargar()
         self.tab_bulk.cargar()
+        self.tab_txt.cargar()
         self._minis.clear()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()

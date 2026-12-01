@@ -25,12 +25,13 @@ def _files(index: Index, exts: tuple[str, ...]) -> list[str]:
     return [p for p in index.paths() if p.endswith(exts)]
 
 
-def find_ucs_refs(index: Index, ids: Iterable[int], *, exts: tuple[str, ...] = REF_EXTS,
+def find_ucs_refs(index: Index, ids: Iterable[int] | None, *, exts: tuple[str, ...] = REF_EXTS,
                   progress: Progress | None = None) -> dict[int, list[str]]:
-    """Para cada ID, los archivos (versión que gana) que lo nombran como `$ID` (ASCII o UTF-16)."""
-    want = {str(i) for i in ids}
+    """Para cada ID, los archivos (versión que gana) que lo nombran como `$ID` (ASCII o UTF-16).
+    Con `ids=None`, todos los IDs que aparezcan."""
+    want = None if ids is None else {str(i) for i in ids}
     out: dict[int, set[str]] = defaultdict(set)
-    if not want:
+    if want is not None and not want:
         return {}
     files = _files(index, exts)
     for n, p in enumerate(files, 1):
@@ -42,11 +43,11 @@ def find_ucs_refs(index: Index, ids: Iterable[int], *, exts: tuple[str, ...] = R
             continue
         for m in _UCS_WIDE.finditer(data):
             s = m.group(1)[::2].decode("ascii")
-            if s in want:
+            if want is None or s in want:
                 out[int(s)].add(p)
         for m in _UCS_ASCII.finditer(data):
             s = m.group(1).decode("ascii")
-            if s in want:
+            if want is None or s in want:
                 out[int(s)].add(p)
         if progress and (n % 500 == 0 or n == len(files)):
             progress("buscando quién usa cada texto", n, len(files))

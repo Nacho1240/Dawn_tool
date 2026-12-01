@@ -19,7 +19,9 @@ receta. Formato (JSON legible, UTF-8):
 
 Operaciones: `multiplicar` (número × valor, redondeado a 3 decimales como el
 editor de daño), `fijar` (pone el valor) y `copiar` (crea `archivo` como copia
-de `valor`). Los campos se escriben con nombres separados por `/`; un campo sin
+de `valor`), más `texto` para los `.ucs` (`archivo` es la copia en el parche,
+`Locale/<idioma>/<x>.ucs`; `campo`, el ID; `valor`, el texto; ver
+texts/catalog.py). Los campos se escriben con nombres separados por `/`; un campo sin
 nombre conocido va como `0x` + hash.
 
 Volver a aplicar (`plan_reapply`) parte siempre de la versión del mod original
@@ -46,7 +48,7 @@ from dawn_tool.safety.transaction import ChangePlan
 from dawn_tool.vfs import paths as vpaths
 
 FORMAT_VERSION = 1
-OPS = ("multiplicar", "fijar", "copiar")
+OPS = ("multiplicar", "fijar", "copiar", "texto")
 
 
 @dataclass
@@ -202,7 +204,11 @@ def plan_reapply(index: Index, patch, book: RecipeBook) -> ReapplyPlan:
         trabajo[path] = RgdFile.parse(data, source=path)
         return trabajo[path]
 
+    textos = []
     for recipe, op in book.operations():
+        if op.op == "texto":
+            textos.append((recipe, op))
+            continue
         path = vpaths.normalize(op.archivo)
         try:
             if op.op == "copiar":
@@ -243,6 +249,9 @@ def plan_reapply(index: Index, patch, book: RecipeBook) -> ReapplyPlan:
                 rp.plan.delete(rel)
             continue
         rp.plan.write(rel, data)
+    if textos:
+        from dawn_tool.texts.catalog import TextCatalog, reapply_texts
+        reapply_texts(TextCatalog.load(index.resolved), patch, textos, rp)
     return rp
 
 

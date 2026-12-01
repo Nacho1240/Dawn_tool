@@ -262,6 +262,49 @@ def test_parche_crear_y_recetas(app, tmp_path, monkeypatch):
     win.close()
 
 
+def test_textos_editar_y_guardar_en_el_parche(app, tmp_path, monkeypatch):
+    import test_texts
+    from dawn_tool.formats.ucs import UcsFile
+    from dawn_tool.gui import patch_tab
+
+    mod = (test_texts.MOD[0], {k: v for k, v in test_texts.MOD[1].items() if "Extra" not in k})
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": mod})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    tab = win.tab_txt
+    assert tab._doc().name == "MiMod.ucs" and tab.tbl.rowCount() == 3
+    tab.tbl.item(0, 1).setText("Uno")             # 5000
+    tab._nuevo()                                  # primer ID libre: 5001
+    fila = next(r for r in range(tab.tbl.rowCount()) if tab.tbl.item(r, 0).text() == "5001")
+    tab.tbl.item(fila, 1).setText("dos")
+    assert tab.pend[id(tab._doc())] == {5000: "Uno", 5001: "dos"} and tab.btn_guardar.isEnabled()
+    tab.txt_filtro.setText("tres")
+    assert sum(not tab.tbl.isRowHidden(r) for r in range(tab.tbl.rowCount())) == 1
+    tab._guardar()                                # sin parche: lo crea y vuelve a abrir
+    _esperar(app, lambda: win.index is not None and win.index.resolved.name == "DawnTool_MiMod")
+    _fin_tareas(app)
+    tab.pend = {id(tab._doc()): {5000: "Uno", 5001: "dos"}}
+    tab._guardar()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    copia = g / "DawnTool_MiMod" / "Locale" / "Spanish" / "MiMod.ucs"
+    assert UcsFile.read(copia).get(5001) == "dos"
+    assert tab._doc().module == "DawnTool_MiMod"   # ahora se muestra la copia que carga el juego
+    tab._revisar()
+    _esperar(app, lambda: tab.refs is not None)
+    _fin_tareas(app)
+    textos = [tab.tree.topLevelItem(i).text(0) for i in range(tab.tree.topLevelItemCount())]
+    assert any(t.startswith("Textos que usa el mod y no existen (2)") for t in textos)   # 5005 y 9999
+    win.close()
+
+
 def test_edicion_masiva(app, tmp_path, monkeypatch):
     import test_bulk
     from dawn_tool.attrib.damage import weapon_damage

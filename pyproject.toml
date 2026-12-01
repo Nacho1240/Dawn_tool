@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dawn-tool"
-version = "0.3.0"
+version = "0.4.0"
 description = "Herramienta para hacer mods de Dawn of War: Dark Crusade"
 readme = "README.md"
 license = "GPL-3.0-or-later"

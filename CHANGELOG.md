@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.4.0 — 2026-12-01
+
+### Etapa 6: mejoras de herramientas
+- **Edición masiva:** cambiar juntas muchas armas, unidades o squads filtrados por raza, tipo (infantería, vehículo, monstruo…), texto o rango de valor. Por ejemplo: «armas de los Tiránidos que usa la infantería pesada, daño máximo +10 %». Vista previa conjunta, aviso si un arma la usan otras razas, y queda como una sola receta en el mod de parches.
+- **Diccionario que aprende:** dice qué porcentaje de los campos de los RGD tiene nombre y aprende nombres nuevos, cada uno comprobado contra su hash. En 3rd Generation pasa de 123 a 80 campos sin nombre. También se puede probar un nombre a mano. Botón «Diccionario de campos…» en «Resumen» y comando `dawn-tool diccionario`.
+- **Visor 3D completo:** texturas `.rtx`, color de equipo con cualquier esquema `.teamcolour` del mod (aproximado) y miniaturas de modelos y texturas en «Archivos».
+
 ## 0.3.0 — 2026-11-30
 
 ### Etapa 4: base nueva

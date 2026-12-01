@@ -2,7 +2,7 @@
 
 Herramienta con interfaz para hacer mods de **Warhammer 40,000: Dawn of War – Dark Crusade**: editar el daño de las unidades, revisar texturas con un visor 3D, interpretar los errores del log, clonar unidades, gestionar los textos `.ucs`, empaquetar el mod y más.
 
-En desarrollo. Ya están las etapas 1 a 4 y casi toda la 5: mod de parches con recetas, búsqueda en todo el mod, editor de daño, visor de herencia, revisor de texturas, visor 3D, intérprete de `warnings.log` y lanzador de pruebas. Los detalles están en [`CHANGELOG.md`](CHANGELOG.md) y el plan en [`docs/PLAN.md`](docs/PLAN.md).
+En desarrollo. Ya están las etapas 1 a 4, casi toda la 5 y la 6: mod de parches con recetas, edición masiva, diccionario que aprende, color de equipo, búsqueda en todo el mod, editor de daño, visor de herencia, revisor de texturas, visor 3D, intérprete de `warnings.log` y lanzador de pruebas. Los detalles están en [`CHANGELOG.md`](CHANGELOG.md) y el plan en [`docs/PLAN.md`](docs/PLAN.md).
 
 Este repositorio no incluye archivos del juego. Para usar la herramienta necesitas tener Dark Crusade instalado.
 
@@ -25,6 +25,7 @@ Uso:
 .\.venv\Scripts\dawn-tool.exe buscar "weapon\chaos_bolter" --carpeta attrib/ebps
 .\.venv\Scripts\dawn-tool.exe buscar 0.45 --numero --carpeta attrib/weapon
 .\.venv\Scripts\dawn-tool.exe versiones attrib/weapon/chaos_bolter.rgd
+.\.venv\Scripts\dawn-tool.exe diccionario               # cuántos campos de los RGD tienen nombre; aprende nombres
 .\.venv\Scripts\dawn-tool.exe errores                   # interpreta el último warnings.log (causa y qué hacer)
 .\.venv\Scripts\dawn-tool.exe lanzar                    # abre el juego con el mod y analiza el log al cerrarlo
 ```

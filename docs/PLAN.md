@@ -121,11 +121,18 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 - Pestaña «Parche»: estado, crear, lista de recetas con su detalle, volver a aplicar y traer cambios.
 - **Sin comprobar en el juego:** que el parche gane sobre el original (el orden está confirmado para mods con `RequiredMod`, pero no se probó con este parche), que el juego acepte un mod que solo requiere a otro y no trae `Locale`, y que lea bien `TextureFE` copiada del original.
 
-### Próxima sesión: etapa 5 (lo que falta de errores)
+**Etapa 6 (mejoras de herramientas) hecha (2026-12-01):**
+- **Edición masiva (M1), `attrib/bulk.py` y pestaña «Edición masiva»:** armas, entidades o squads filtrados por raza (de la ruta; en armas, la de quien la usa o, si nadie la usa, el prefijo del nombre), tipo (sale de `type_armour`: infantería, infantería pesada, comandante, vehículo, monstruo, edificio), texto y rango de valor. Catálogo fijo de 17 estadísticas (daño, alcance, recarga, precisión; vida, velocidad, visión, costos y tiempo; moral, tamaño y refuerzo de squads). Cambio en % o valor fijo, vista previa conjunta, aviso si un arma la usan otras razas, y una sola receta. Con 3rd Generation: 1622 armas, 2301 entidades y 607 squads; unos 16 s la primera vez y luego desde la caché.
+- **Diccionario que aprende (M2), `index/coverage.py`, botón «Diccionario de campos…» en «Resumen» y `dawn-tool diccionario`:** cobertura (campos distintos y apariciones con nombre) y nombres nuevos comprobados por hash: palabras de los valores de texto, hermanos numerados, recursos (`faith`) y combinaciones de dos palabras de los campos del mod (766 palabras, 4,5 s). Con 3rd Generation: de 123 hashes sin nombre a 80 (43 aprendidos) y de 553.000 apariciones sin nombre a unas 115.000. Se guardan en `aprendidos.rgd_dic`; el usuario puede probar un nombre a mano (`manuales.rgd_dic`). También lee los textos de los demás mods instalados.
+- **Visor 3D completo (M3):** texturas `.rtx` (y `<textura>_default_0.rtx`), color de equipo con las capas `.wtp` y los esquemas `.teamcolour` (selector en el visor, con los esquemas de la raza primero) y miniaturas de `.whm`, `.rsh`, `.rtx` y `.wtp` en «Archivos» (dibujadas por software, en segundo plano). La fórmula del color es una **aproximación** (ver `art/teamcolour.py` y `docs/REFERENCIA.md`).
 
-1. **Probar en el juego** con el usuario: crear el parche desde «Parche», traer el cambio del 29-11, lanzar el parche desde «Errores» y confirmar en el log (`MOD -- Initializing Mod dawntool_...`) y en partida que los cambios se ven. Anotar el resultado en `docs/REFERENCIA.md`. Revisar también si `-dev` cambia el log.
-2. **Historial ligado a cambios (14):** relacionar cada log guardado (`logs/store`) con las transacciones y recetas aplicadas antes de esa ejecución ("este error apareció después de cambiar X", con enlace para deshacer).
-3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
+### Próxima sesión: etapa 5 (lo que falta) y etapa 7
+
+El usuario hace las comprobaciones en el juego (parche, traer el cambio del 29-11, lanzador y si `-dev` cambia el log). Al volver, preguntarle el resultado y anotarlo en `docs/REFERENCIA.md`.
+
+1. **Historial ligado a cambios (14):** relacionar cada log guardado (`logs/store`) con las transacciones y recetas aplicadas antes de esa ejecución ("este error apareció después de cambiar X", con enlace para deshacer).
+2. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
+3. Etapa 7: gestor de `.ucs` (7), asistente de traducción (12) y comparación de versiones (13).
 
 Para la etapa 7: el gestor de `.ucs` (7) puede agregar los textos que el intérprete marca como faltantes; `logs/rules._ampliable` ya calcula qué `.ucs` puede crecer hasta un ID sin cruzarse con otro rango. Los textos del parche irán en `DawnTool_<mod>\Locale\<idioma>` como copia completa del `.ucs` original.
 

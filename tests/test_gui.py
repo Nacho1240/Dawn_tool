@@ -307,6 +307,40 @@ def test_textos_editar_y_guardar_en_el_parche(app, tmp_path, monkeypatch):
     win.close()
 
 
+def test_traduccion(app, tmp_path, monkeypatch):
+    import test_translate
+    from dawn_tool.formats.ucs import UcsFile
+    from dawn_tool.gui import patch_tab
+    from dawn_tool.patch import PatchMod
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_translate.MOD})
+    PatchMod(g, "MiMod").plan_create().apply()
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "DawnTool_MiMod")
+    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    tab = win.tab_trad
+    assert tab.cmb_lang.currentData() == "english" and tab.cmb_file.currentData() == "MiMod.ucs"
+    assert tab.tbl.rowCount() == 4                                   # sin traducir
+    fila = next(r for r in range(tab.tbl.rowCount()) if tab.tbl.item(r, 0).text() == "5000")
+    tab.tbl.item(fila, 2).setText("Marine espacial")
+    assert tab.edits == {("MiMod.ucs", 5000): "Marine espacial"}
+    tab._guardar()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    copia = g / "DawnTool_MiMod" / "Locale" / "Spanish" / "MiMod.ucs"
+    assert UcsFile.read(copia).get(5000) == "Marine espacial"
+    # 5002 tiene el mismo original («Marine»): la sugerencia sale de la memoria
+    tab._sugerencias()
+    assert tab.edits == {("MiMod.ucs", 5002): "Marine espacial"}
+    win.close()
+
+
 def test_edicion_masiva(app, tmp_path, monkeypatch):
     import test_bulk
     from dawn_tool.attrib.damage import weapon_damage

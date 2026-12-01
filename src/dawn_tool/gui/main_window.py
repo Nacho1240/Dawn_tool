@@ -73,6 +73,9 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.texts_tab import TextsTab
         self.tab_txt = TextsTab(self)
         self.tabs.addTab(self.tab_txt, "Textos")
+        from dawn_tool.gui.translate_tab import TranslateTab
+        self.tab_trad = TranslateTab(self)
+        self.tabs.addTab(self.tab_trad, "Traducción")
         from dawn_tool.gui.errors_tab import ErrorsTab
         self.tab_err = ErrorsTab(self)
         self.tabs.addTab(self.tab_err, "Errores")
@@ -187,6 +190,7 @@ class MainWindow(QMainWindow):
         self.tab_patch.cargar()
         self.tab_bulk.cargar()
         self.tab_txt.cargar()
+        self.tab_trad.cargar()
         self._minis.clear()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()

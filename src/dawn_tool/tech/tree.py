@@ -227,9 +227,8 @@ class TechTree:
     def fatal(self, *, only_used: bool = True) -> list[tuple[str, Req]]:
         """Requisitos que nombran algo que no existe, de cualquier raza: el juego no arranca («MOD -- Fatal
         Data Error loading ResearchPrerequisite - research item 'x' does not exist!»). Con `only_used`, solo
-        los de cosas en uso: 3rd Generation trae `ork_squad_kustim_stompa`, que pide una investigación que no
-        existe y no lo produce nadie, y el juego arranca; el Dreadnought Venerable trasplantado, que el Librarium
-        sí producía, no lo dejó arrancar. **[verificar que el juego valide solo lo que está en uso]**"""
+        los de cosas en uso: un squad que nadie produce puede pedir algo que no existe y el juego arranca igual;
+        uno que un edificio produce, no. **[verificar que el juego valide solo lo que está en uso]**"""
         return [(p, r) for p, n in sorted(self.nodes.items()) for r in n.requires
                 if r.absent and (not only_used or self.in_use(p))]
 
@@ -237,7 +236,7 @@ class TechTree:
         if not r.links:
             return True
         if who and who in r.targets:
-            # Requisito sobre sí mismo (el HQ del Caos y varios edificios tiránidos de 3rd Generation): no puede
+            # Requisito sobre sí mismo (algunos edificios lo tienen): no puede
             # ser una dependencia; se trata como condición **[verificar qué hace el juego con él]**.
             return True
         if r.either:

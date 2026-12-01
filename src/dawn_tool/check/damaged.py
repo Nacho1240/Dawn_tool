@@ -1,9 +1,8 @@
 """Archivos dañados: chunky (modelos, texturas, eventos, sonidos, RGD…) que no se pueden leer.
 
-En 3rd Generation hay 7 (docs/REFERENCIA.md, «Relic Chunky»): cinco `.rtx` de
-las Sisters con los encabezados corridos un byte, un `.wtp` con un chunk de tipo
-`0000` y un `.events` con un `FOLD` que se sale del archivo. El juego seguramente
-no los carga o falla en silencio.
+Casos vistos (docs/REFERENCIA.md, «Relic Chunky»): encabezados corridos un byte,
+chunks de tipo `0000`, chunks que se salen del archivo y archivos vacíos. El juego
+seguramente no los carga o falla en silencio.
 
 Se revisan solo los archivos de los módulos del mod (no los del juego base). El
 resultado de cada archivo va a la caché derivada, así que la segunda revisión

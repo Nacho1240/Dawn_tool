@@ -158,8 +158,7 @@ def _r_cierre(c: _Ctx) -> None:
         return
     ult = log.entries[-1]
     if ult.message.startswith("Shutting down Mod"):
-        # 2026-12-01: tras 12 minutos de partida sin errores, «Salir a Windows» dejó el juego congelado con el
-        # ratón capturado y hubo que cerrarlo desde el Administrador de tareas. El log termina aquí.
+        # Cuelgue al salir: el juego queda congelado (a veces con el ratón capturado) y el log termina aquí.
         jugo = any(e.message.startswith("Starting mission") for e in log.entries)
         c.add(Finding(
             "cierre", "aviso", "El juego se colgó al cerrarse",
@@ -221,7 +220,7 @@ _NO_MOD = re.compile(r"^Unable to load MOD '(.+?)' -- trying to use default MOD"
 
 
 def _r_mod_rechazado(c: _Ctx) -> None:
-    """El juego no pudo leer un .module (2026-12-01: el parche tenía un UIName de 39 caracteres)."""
+    """El juego no pudo leer un .module (por ejemplo, un campo más largo de lo que acepta)."""
     from dawn_tool.formats.module import FIELD_MAX, ModuleFile
     malos: dict[str, list[int]] = {}
     for i, e in enumerate(c.log.entries):
@@ -710,7 +709,7 @@ _SONIDO_RAIZ = re.compile(r"SOUND -- missing root default files for file (\S+)",
 
 def _r_sonido_raiz(c: _Ctx) -> None:
     """Una carpeta `Data\\sound` sin `_default.rat`/`_default.fda`: en vez de cada sonido, un pitido
-    (comprobado el 2026-12-01: el parche tenía los sonidos del Venerable trasplantado y no los _default)."""
+    (ver docs/REFERENCIA.md, «Dependencias de una unidad»)."""
     lineas = []
     for i, e in enumerate(c.log.entries):
         if _SONIDO_RAIZ.search(e.text):
@@ -836,9 +835,8 @@ _FATAL_FIN = re.compile(r"(Failed load for step: 'MOD Data Validation'|Failed lo
 
 
 def _r_datos_fatales(c: _Ctx) -> None:
-    """Un requisito que nombra algo que no existe: el juego no arranca (2026-12-01, un trasplante con requisitos
-    a edificios e investigaciones que el destino no tiene; uno estaba en una ranura required_none con el campo
-    sobrante, y el juego lo leyó igual)."""
+    """Un requisito que nombra algo que no existe: el juego no arranca. Cuenta también un campo que quedó en
+    una ranura required_none: el juego lee los campos aunque el $REF diga que la ranura está vacía."""
     faltan, archivos, lines = [], [], []
     for i, e in enumerate(c.log.entries):
         m = _FATAL_PRE.match(e.message)

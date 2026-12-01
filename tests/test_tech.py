@@ -199,7 +199,7 @@ def test_editar_el_arbol_y_guardar_en_el_parche(tmp_path):
 
 
 def test_campos_sobrantes_en_una_ranura_vacia(tmp_path):
-    # Lo que rompió el juego: required_none con un research_name que quedó (versión anterior del editor)
+    # required_none con un research_name que quedó: el juego lo lee igual y no arranca
     from dawn_tool.tech.edit import TreeEditSession
     g, idx, patch = _parche(tmp_path)
     marine = "attrib/sbps/races/orden/orden_squad_marine.rgd"
@@ -225,7 +225,7 @@ def test_campos_sobrantes_en_una_ranura_vacia(tmp_path):
 
 
 def test_quitar_un_requisito_con_una_subtabla(tmp_path):
-    # El Venerable: la ranura tenía un campo que es una tabla, y la receta no se podía guardar
+    # Una ranura con un campo que es una tabla: la receta tiene que poder guardarse
     # («Object of type RgdTable is not JSON serializable»)
     from dawn_tool.patch import RecipeBook
     from dawn_tool.tech.edit import TreeEditSession
@@ -328,7 +328,7 @@ def _con_botones(tmp_path, botones: dict[str, float]):
 
 
 def test_agregar_a_un_edificio_busca_un_boton_libre(tmp_path):
-    # El Thunderhawk agregado a inquisition_watch no apareció: tenía el botón 1, el de las Tropas de Choque
+    # Con el botón de otra unidad del edificio, una de las dos no se ve
     from dawn_tool.tech.edit import TreeEditSession
     g, idx, patch = _con_botones(tmp_path, {"choque": 1.0, "rhino": 2.0, "chimera": 3.0, "thunder": 1.0,
                                             "propio": 7.0})
@@ -376,5 +376,24 @@ def test_sin_botones_libres(tmp_path):
         s.add_production("attrib/ebps/races/orden/structures/orden_cuartel.rgd",
                          "attrib/sbps/races/orden/orden_squad_extra.rgd")
     assert not s.changes and not s.changed_files()
+    idx.close()
+    i2.close()
+
+
+def test_avisa_si_la_unidad_no_parece_jugable(tmp_path):
+    # Una entidad que no se mueve ni tiene armas ni transporte (pieza de una escena): crearla cerró el juego
+    from dawn_tool.tech.edit import TreeEditSession
+    g, idx, patch = _con_botones(tmp_path, {"decorado": 1.0, "tanque": 2.0})
+    base = g / "DawnTool_MiMod" / "Data" / "attrib" / "ebps" / "races" / "orden" / "troops"
+    base.mkdir(parents=True)
+    (base / "tanque.rgd").write_bytes(rgd(ui_ext=_t(ui_index_hint=2.0), moving_ext=_t(speed_max=0.0),
+                                          combat_ext=_t(hardpoints=_t())))
+    (base / "decorado.rgd").write_bytes(rgd(ui_ext=_t(ui_index_hint=1.0), moving_ext=_t(speed_max=0.0)))
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    s = TreeEditSession(i2, T.build(i2))
+    [motivo] = s.playability_warnings("attrib/sbps/races/orden/orden_squad_decorado.rgd")
+    assert "no se mueve" in motivo and "combat_ext" in motivo
+    assert s.playability_warnings("attrib/sbps/races/orden/orden_squad_tanque.rgd") == []   # tiene armas
+    assert s.playability_warnings("attrib/research/orden_secreto.rgd") == []                # no es un squad
     idx.close()
     i2.close()

@@ -11,7 +11,7 @@ una actualización del mod con «Volver a aplicar las recetas».
 - Requisitos (`required_N`): cambiar el destino escribe el campo del tipo (`structure_name`,
   `research_name`…); quitar pone su `$REF` en `requirements\\required_none.lua` y **borra los demás campos**
   (recetas `quitar`): el juego no mira el `$REF`, lee los campos que haya, y un `research_name` que quedó en
-  una ranura vacía dio «Fatal Data Error» al arrancar (comprobado el 2026-12-01). Una ranura `required_none`
+  una ranura vacía da «Fatal Data Error» al arrancar. Una ranura `required_none`
   con campos sobrantes (de una versión anterior de Dawn Tool) también se puede «quitar» para limpiarla.
   Agregar usa una ranura `required_none`, escribe el `$REF` y los campos del tipo con los valores más comunes
   del mod y quita los que sobren de otro tipo.
@@ -37,12 +37,12 @@ PRODUCE_TABLE = {T.SQUAD: ("spawner_ext/squad_table", "squad"),
 REQ_ROOT = {T.EDIFICIO: "requirement_ext/requirements", T.SQUAD: "squad_requirement_ext/requirements",
             T.INVESTIGACION: "requirements", T.ADDON: "requirements"}
 NONE_REF = "requirements\\required_none.lua"
-# Botones del menú de un edificio por tipo: en 3rd Generation el ui_index_hint de las unidades llega a 12
-# (18 edificios lo usan) y nunca pasa de ahí. [probable: no se probó qué hace el juego con un 13]
+# Botones del menú de un edificio por tipo: el ui_index_hint de las unidades no pasa de 12 en los mods
+# revisados (docs/REFERENCIA.md). [probable: no se probó qué hace el juego con un 13]
 BUTTONS = 12
 
 # Tipos de requisito que se pueden agregar: campo del destino, tipo de nodo y los demás campos con sus
-# valores más comunes en 3rd Generation (ver docs/REFERENCIA.md, «Árbol tecnológico»).
+# valores más comunes en los mods revisados (ver docs/REFERENCIA.md, «Árbol tecnológico»).
 REQ_TYPES = {
     "required_structure": ("structure_name", T.EDIFICIO, {}),
     "required_research": ("research_name", T.INVESTIGACION, {"research_must_not_be_complete": False,
@@ -165,6 +165,31 @@ class TreeEditSession:
         self.changes.append(ch)
         return ch
 
+    # ------------------------------------------------------------ ¿se puede jugar?
+
+    def playability_warnings(self, item: str) -> list[str]:
+        """Motivos para creer que un squad no es una unidad jugable, sino una pieza de una escena o de un
+        script: su entidad no se mueve y no tiene armas ni transporte, y nada del árbol lo produce. Crear una
+        así desde un edificio puede cerrar el juego. Lista vacía si no hay nada raro."""
+        n = self.tree.nodes.get(item)
+        if n is None or n.kind != T.SQUAD:
+            return []
+        loc = self._button_field(item)
+        ent = self._peek(loc[0]) if loc else None
+        if ent is None:
+            return []
+        velocidad = get_field(ent.root, "moving_ext/speed_max")
+        quieta = not isinstance(velocidad, (int, float)) or velocidad <= 0
+        armas = isinstance(get_field(ent.root, "combat_ext"), RgdTable)
+        transporte = isinstance(get_field(ent.root, "squad_hold_ext"), RgdTable)
+        if not quieta or armas or transporte:
+            return []
+        motivos = [f"{vpaths.name(loc[0])} no se mueve (velocidad máxima 0) y no tiene armas (combat_ext) "
+                   "ni transporte (squad_hold_ext)"]
+        if not n.produced_by and not n.summoned_by:
+            motivos.append("ningún edificio ni habilidad del mod la produce")
+        return motivos
+
     # ------------------------------------------------------------ posición del botón
 
     def fix_button(self, building: str, item: str) -> Change | None:
@@ -212,9 +237,8 @@ class TreeEditSession:
 
     def _free_button(self, b: T.Node, n: T.Node) -> tuple[str, str, int, int] | None:
         """El botón de lo que se agrega no puede ser el de otra cosa del mismo tipo del edificio: con dos en
-        la misma posición se ve uno solo (el Thunderhawk agregado a inquisition_watch no apareció: tenía el
-        botón 1, el de las Tropas de Choque). Devuelve (archivo, campo, botón anterior, botón nuevo), o None
-        si el que tiene sirve. En 3rd Generation un edificio usa hasta BUTTONS botones por tipo."""
+        la misma posición, y visibles a la vez, se ve uno solo. Devuelve (archivo, campo, botón anterior, botón
+        nuevo), o None si el que tiene sirve. Un edificio tiene hasta BUTTONS botones por tipo."""
         loc = self._button_field(n.path)
         if loc is None:
             return None
@@ -366,10 +390,10 @@ class TreeEditSession:
         """Que `node` quede descartado si se elige `target` (y, con `mutual`, al revés), como hace el juego:
 
         - `target` es una investigación: requisito `required_research` con `research_must_not_be_complete` y
-          `hide_the_button_when_failed` (así el juego oculta las unidades de un regimiento cuando se elige otro:
-          `guard_enable_krieg` en 3rd Generation). Vale para cualquier cosa del árbol.
-        - los dos son addons: `local_required_addon_exclusive` con `mutually_exclusive_with` (las torretas de la
-          Guardia: `addon_guard_turret` y `addon_guard_turret2`). Solo cuenta en el mismo edificio.
+          `hide_the_button_when_failed` (así ocultan los mods las opciones que descarta una elección). Vale
+          para cualquier cosa del árbol.
+        - los dos son addons: `local_required_addon_exclusive` con `mutually_exclusive_with`. Solo cuenta en el
+          mismo edificio.
         La exclusión mutua entre dos cosas que no son ni investigaciones ni addons no existe en el juego."""
         a, b = self.tree.nodes.get(node), self.tree.nodes.get(target)
         if a is None or b is None:

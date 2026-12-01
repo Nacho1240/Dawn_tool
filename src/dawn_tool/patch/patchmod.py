@@ -99,8 +99,7 @@ class PatchMod:
         ui = m.ui_name or ""
         if not ui or ui.startswith("$"):
             ui = self.base
-        # El juego lee UIName en un búfer de 32 bytes: más largo, rechaza el .module (probado el 2026-12-01
-        # con «Dawn of War: 3rd Generation (Dawn Tool)», 39 caracteres).
+        # El juego lee UIName en un búfer de 32 bytes: con un valor más largo rechaza el .module.
         ui = ("DT: " + ui)[:FIELD_MAX["UIName"]].rstrip()
         lineas = [
             "[global]", "",
@@ -115,13 +114,12 @@ class PatchMod:
             "",
             "DataFolder.1 = Data",
             "",
-            # Como en 3rd Generation. No era la causa del rechazo del 2026-12-01 (era UIName), pero se deja
-            # igual a los .module que funcionan.
+            # Igual que en los .module de mods que funcionan.
             "ArchiveFile.1 = ",
             "",
             f"RequiredMod.1 = {self.base}",
         ]
-        # Los mismos requeridos que el original, explícitos como hacen los mods reales (3rd Generation).
+        # Los mismos requeridos que el original, explícitos como hacen los mods reales.
         vistos = {self.base.lower()}
         for req in m.required_mods:
             if req.lower() not in vistos:
@@ -159,7 +157,7 @@ class PatchMod:
         """`_default.rat`/`_default.fda` que faltan en las carpetas de sonido del parche, con el contenido que
         tienen en `index` (o en `fallback`). Cada carpeta `Data\\sound` de un módulo necesita los suyos: sin
         ellos el juego anota «SOUND -- missing root default files for file Data:Sound» y en vez de cada sonido
-        suena un pitido (comprobado el 2026-12-01 con el Venerable trasplantado). `extra`: rutas de sonido
+        suena un pitido (docs/REFERENCIA.md). `extra`: rutas de sonido
         (`sound/...`) que se van a escribir y todavía no están en disco."""
         sonidos = [p.lower() for p in extra if p.lower().startswith("sound/")]
         raiz = self.data / "sound"
@@ -186,9 +184,9 @@ class PatchMod:
 
     def missing_disabled_icons(self, index: Index) -> list[tuple[str, bytes]]:
         """Íconos de `art/ui/ingame` del parche sin su versión gris (`art/ui/ingame_disabled`, la que usa el
-        botón cuando no se puede pulsar) en ningún módulo: el botón queda como un cuadro morado (comprobado
-        el 2026-12-01 al cambiar el arma del Venerable trasplantado). La versión gris se busca suelta en los
-        mods de los que se trajeron archivos (operaciones `traer` de las recetas)."""
+        botón cuando no se puede pulsar) en ningún módulo: el botón queda como un cuadro morado
+        (docs/REFERENCIA.md). La versión gris se busca suelta en los mods de los que se trajeron archivos
+        (operaciones `traer` de las recetas)."""
         from dawn_tool.patch.recipes import RecipeBook
         raiz = self.data / "art" / "ui" / "ingame"
         if not raiz.is_dir():

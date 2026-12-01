@@ -307,8 +307,17 @@ class TechTab(QWidget):
         kind = {"squad": T.SQUAD, "investigación": T.INVESTIGACION, "addon": T.ADDON}[tipo]
         item = self._elegir_nodo(f"{tipo.capitalize()} que producirá {self.tree.label(b)}:", (kind,),
                                  set(self.tree.nodes[b].produces))
-        if item:
-            self._hacer(self.sesion.add_production, b, item)
+        if not item:
+            return
+        motivos = self.sesion.playability_warnings(item)
+        if motivos and QMessageBox.warning(
+                self, "Dawn Tool",
+                f"{self.tree.label(item)} no parece una unidad jugable:\n\n- " + "\n- ".join(motivos) +
+                "\n\nSuele ser una pieza de una escena o de un script que el mod dejó en los datos. Crearla "
+                "desde un edificio puede cerrar el juego. ¿Agregarla igual?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self._hacer(self.sesion.add_production, b, item)
 
     def _quitar_produccion(self) -> None:
         if self._sel and self._sel_padre:

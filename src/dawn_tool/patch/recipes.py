@@ -21,8 +21,10 @@ Operaciones: `multiplicar` (número × valor, redondeado a 3 decimales como el
 editor de daño), `fijar` (pone el valor) y `copiar` (crea `archivo` como copia
 de `valor`), más `texto` para los `.ucs` (`archivo` es la copia en el parche,
 `Locale/<idioma>/<x>.ucs`; `campo`, el ID; `valor`, el texto; ver
-texts/catalog.py). Los campos se escriben con nombres separados por `/`; un campo sin
-nombre conocido va como `0x` + hash.
+texts/catalog.py), y `traer` para un archivo copiado desde otro mod (trasplante;
+`valor` es `'<mod>:<ruta>'`). Al volver a aplicar, un archivo traído se deja como
+está: no hay una versión del mod debajo de la que partir. Los campos se escriben
+con nombres separados por `/`; un campo sin nombre conocido va como `0x` + hash.
 
 Volver a aplicar (`plan_reapply`) parte siempre de la versión del mod original
 (la que hay debajo del parche) y aplica las recetas en orden. Si el valor de
@@ -48,7 +50,7 @@ from dawn_tool.safety.transaction import ChangePlan
 from dawn_tool.vfs import paths as vpaths
 
 FORMAT_VERSION = 1
-OPS = ("multiplicar", "fijar", "copiar", "texto")
+OPS = ("multiplicar", "fijar", "copiar", "texto", "traer")
 
 
 @dataclass
@@ -65,6 +67,8 @@ class Operation:
             return f"{v:.6g}" if isinstance(v, float) else repr(v) if isinstance(v, str) else str(v)
         if self.op == "copiar":
             return f"{self.archivo}: copia de {self.valor}"
+        if self.op == "traer":
+            return f"{self.archivo}: traído de {self.valor}"
         if self.op == "multiplicar":
             pct = (float(self.valor) - 1) * 100
             return f"{self.archivo} · {self.campo}: ×{self.valor:g} ({pct:+.4g} %), {f(self.antes)} → {f(self.despues)}"
@@ -231,6 +235,9 @@ def plan_reapply(index: Index, patch, book: RecipeBook) -> ReapplyPlan:
     for recipe, op in book.operations():
         if op.op == "texto":
             textos.append((recipe, op))
+            continue
+        if op.op == "traer":   # el archivo del parche es el único que hay; se deja como está
+            rp.rows.append(ReapplyRow(recipe.id, op, True))
             continue
         path = vpaths.normalize(op.archivo)
         try:

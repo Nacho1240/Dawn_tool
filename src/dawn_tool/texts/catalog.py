@@ -218,7 +218,22 @@ def patch_target(patch, d: UcsDoc) -> str:
 def plan_texts(cat: TextCatalog, patch, d: UcsDoc, changes: dict[int, str], *, description: str = "",
                origin: str = "gestor de textos") -> TextEdit:
     """Plan que deja en el parche la copia de `d` con `changes` (ID → texto nuevo) y su receta."""
-    from dawn_tool.patch.recipes import Operation, RecipeBook, new_recipe
+    from dawn_tool.patch.recipes import RecipeBook, new_recipe
+
+    target, data, ops, warnings = text_changes(cat, patch, d, changes)
+    desc = description or (f"Texto {ops[0].campo} en {d.name}" if len(ops) == 1
+                           else f"{len(ops)} textos en {d.name}")
+    plan = patch.plan(desc)
+    plan.write(target, data)
+    book = RecipeBook.load(patch.recipes_path, patch.base)
+    plan.write(patch.recipes_path.name, book.with_recipe(new_recipe(desc, origin, ops)).to_bytes())
+    return TextEdit(plan, target, ops, warnings)
+
+
+def text_changes(cat: TextCatalog, patch, d: UcsDoc, changes: dict[int, str]) -> tuple[str, bytes, list, list[str]]:
+    """La copia de `d` con `changes` para el parche: (ruta en el parche, contenido, operaciones `texto`,
+    avisos). Lo usan plan_texts y el trasplante, que junta todo en un solo plan."""
+    from dawn_tool.patch.recipes import Operation
 
     if not changes:
         raise DawnToolError("No hay textos que cambiar.")
@@ -246,17 +261,11 @@ def plan_texts(cat: TextCatalog, patch, d: UcsDoc, changes: dict[int, str], *, d
         ops.append(Operation(target, "texto", str(i), t, antes, t))
     if not ops:
         raise DawnToolError("Los textos ya tienen esos valores.")
-    desc = description or (f"Texto {ops[0].campo} en {d.name}" if len(ops) == 1
-                           else f"{len(ops)} textos en {d.name}")
-    plan = patch.plan(desc)
-    plan.write(target, copia.to_bytes())
-    book = RecipeBook.load(patch.recipes_path, patch.base)
-    plan.write(patch.recipes_path.name, book.with_recipe(new_recipe(desc, origin, ops)).to_bytes())
-    te = TextEdit(plan, target, ops)
+    warnings = []
     if d.module.lower() != patch.name.lower():
-        te.warnings.append(f"Se crea en el parche una copia completa de {d.label}; el juego cargará la copia y "
-                           f"dejará de cargar el original por el cruce de rangos, que es lo esperado.")
-    return te
+        warnings.append(f"Se crea en el parche una copia completa de {d.label}; el juego cargará la copia y "
+                        f"dejará de cargar el original por el cruce de rangos, que es lo esperado.")
+    return target, copia.to_bytes(), ops, warnings
 
 
 def original_doc(cat: TextCatalog, patch, target: str) -> UcsDoc | None:

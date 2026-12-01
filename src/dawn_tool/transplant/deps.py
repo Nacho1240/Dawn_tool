@@ -252,6 +252,60 @@ def build(index: Index, roots: list[str], *, label: Callable[[int], str] | None 
     return tree
 
 
+SKIP, TEXT, REQ, REF, MISSING = "nada", "texto", "requisito", "referencia", "no existe"
+
+
+def resolve_value(finder: "_Finder", fp: tuple[int, ...], v: str, race: str) -> tuple[str, list[str]]:
+    """Qué es un valor de texto de un RGD en el campo `fp` y a qué archivos apunta.
+
+    Devuelve (SKIP, []), (TEXT, ['90104']), (REQ, [ruta] o []), (REF, rutas) o (MISSING, [])."""
+    v = v.strip()
+    if not v:
+        return SKIP, []
+    m = _TEXT_ID.match(v)
+    if m:
+        return (TEXT, [m.group(1)]) if int(m.group(1)) else (SKIP, [])
+    if _REQUIREMENTS in fp:
+        if fp[-1] not in _TARGETS:
+            return SKIP, []
+        t = finder.attrib(v) or finder.by_name(_req_folder(_TARGETS[fp[-1]]), vpaths.name(v), race)
+        return REQ, [t] if t else []
+    if fp[-1] == _ANIMATOR:
+        try:
+            base = f"art/ebps/{vpaths.normalize(v)}"
+        except ValueError:
+            return MISSING, []
+        hits = [base + e for e in (".whm", ".whe", ".lua") if base + e in finder.index]
+        return (REF, hits) if hits else (MISSING, [])
+    if fp[-1] in _BARE and not re.search(r"[\\/.]", v):
+        t = finder.by_name(_BARE[fp[-1]], v, race)
+        return (REF, [t]) if t else (MISSING, [])
+    low = v.lower()
+    if low.endswith((".lua", ".rgd")):
+        try:
+            plantilla = fp[-1] == _REF and len(fp) > 1 and vpaths.normalize(v).startswith(_TEMPLATES)
+        except ValueError:
+            return MISSING, []
+        if plantilla:
+            return SKIP, []
+        t = finder.attrib(v)
+        if t:
+            return REF, [t]
+        return (SKIP, []) if fp[-1] == _REF else (MISSING, [])
+    if low.endswith(".nil") or not re.search(r"[\\/]", v):
+        return SKIP, []   # nombres de animaciones, plantillas y valores que no son rutas
+    if fp[-1] == _SPEECH:
+        # Voces: la carpeta entera. Las relativas ('ability/frag_grenades') y las que están en el SGA de
+        # voces del idioma no se encuentran; no se marcan como faltantes.
+        return REF, finder.art(v, folder=True)
+    hits = finder.art(v)
+    out = list(hits)
+    for t in hits:
+        if t.startswith("art/ui/") and t.endswith((".tga", ".dds")):
+            out += finder.starting(t[:-4] + "__")   # iconos por arma: x__chaos_flamer.tga
+    return (REF, out) if out else (MISSING, [])
+
+
 def _follow_rgd(p: str, data: bytes, tree: DepTree, finder: _Finder, add, lab, race: str) -> None:
     try:
         campos = list(scan(body_of(data)))
@@ -259,61 +313,22 @@ def _follow_rgd(p: str, data: bytes, tree: DepTree, finder: _Finder, add, lab, r
         tree.missing.append(Ref(p, "", "(no se pudo leer el RGD)"))
         return
     for fp, _t, v in campos:
-        if not isinstance(v, str) or not v.strip():
+        if not isinstance(v, str):
             continue
-        v = v.strip()
+        cat, targets = resolve_value(finder, fp, v, race)
+        if cat == SKIP:
+            continue
+        if cat == TEXT:
+            tree.texts[int(targets[0])].append(p)
+            continue
         nombre = "/".join(lab(h) for h in fp)
-        m = _TEXT_ID.match(v)
-        if m:
-            if int(m.group(1)):
-                tree.texts[int(m.group(1))].append(p)
-            continue
-        if _REQUIREMENTS in fp:
-            if fp[-1] in _TARGETS:
-                tree.requirements.append(Ref(p, nombre, v, finder.attrib(v) or finder.by_name(
-                    _req_folder(_TARGETS[fp[-1]]), vpaths.name(v), race)))
-            continue
-        if fp[-1] == _ANIMATOR:
-            base = f"art/ebps/{vpaths.normalize(v)}" if v else ""
-            hits = [base + e for e in (".whm", ".whe", ".lua") if base + e in finder.index]
-            for h in hits:
-                add(h, p, nombre)
-            if not hits:
-                tree.missing.append(Ref(p, nombre, v))
-            continue
-        if fp[-1] in _BARE and not re.search(r"[\\/.]", v):
-            t = finder.by_name(_BARE[fp[-1]], v, race)
-            if t:
+        if cat == REQ:
+            tree.requirements.append(Ref(p, nombre, v.strip(), targets[0] if targets else None))
+        elif cat == MISSING:
+            tree.missing.append(Ref(p, nombre, v.strip()))
+        else:
+            for t in targets:
                 add(t, p, nombre)
-            else:
-                tree.missing.append(Ref(p, nombre, v))
-            continue
-        low = v.lower()
-        if low.endswith((".lua", ".rgd")):
-            if fp[-1] == _REF and len(fp) > 1 and vpaths.normalize(v).startswith(_TEMPLATES):
-                continue
-            t = finder.attrib(v)
-            if t:
-                add(t, p, nombre)
-            elif fp[-1] != _REF:
-                tree.missing.append(Ref(p, nombre, v))
-            continue
-        if low.endswith(".nil") or not re.search(r"[\\/]", v):
-            continue   # nombres de animaciones, plantillas y valores que no son rutas
-        if fp[-1] == _SPEECH:
-            # Voces: la carpeta entera. Las relativas ('ability/frag_grenades') y las que están en el SGA de
-            # voces del idioma no se encuentran; no se marcan como faltantes.
-            for t in finder.art(v, folder=True):
-                add(t, p, nombre)
-            continue
-        hits = finder.art(v)
-        for t in hits:
-            add(t, p, nombre)
-            if t.startswith("art/ui/") and t.endswith((".tga", ".dds")):
-                for var in finder.starting(t[:-4] + "__"):   # iconos por arma: x__chaos_flamer.tga
-                    add(var, p, nombre)
-        if not hits:
-            tree.missing.append(Ref(p, nombre, v))
 
 
 def _req_folder(campo: str) -> str:

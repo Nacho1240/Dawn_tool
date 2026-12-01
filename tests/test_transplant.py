@@ -48,7 +48,7 @@ ORIGEN = {
         combat_ext=_t(hardpoints=_t(hardpoint_01=_t(weapon_table=_t(weapon_01=_t(
             weapon="weapon\\orden_rifle.lua"))))),
         ability_ext=_t(abilities=_t(ability_01="abilities\\orden_grito.lua")),
-        event_manager_ext=_t(event_01=_t(event_name="unit_impact_events/orden_hit")),
+        event_manager_ext=_t(event_01=_t(event_name="unit_impact_events\\orden_hit")),
         ui_ext=_t(screen_name_id="$100")),
     "attrib/weapon/orden_rifle.rgd": rgd(fired_projectile="orden_bala", ui_info=_t(screen_name_id="$101")),
     "attrib/ebps/races/orden/projectiles/orden_bala.rgd": rgd(),

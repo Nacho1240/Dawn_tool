@@ -30,6 +30,7 @@ from dawn_tool.safety.transaction import ChangePlan
 
 PREFIX = "DawnTool_"
 RECIPES_FILE = "recetas.json"
+SOUND_DEFAULTS = ("_default.rat", "_default.fda")
 
 
 class PatchMissing(DawnToolError):
@@ -143,7 +144,7 @@ class PatchMod:
         plan.write(f"{self.name}/{RECIPES_FILE}", RecipeBook(self.base).to_bytes())
         return plan
 
-    def needs_repair(self) -> bool:
+    def module_outdated(self) -> bool:
         """¿El .module del parche no es el que genera esta versión de Dawn Tool?"""
         p = find_module_file(self.game_dir, self.name)
         if p is None:
@@ -153,13 +154,52 @@ class PatchMod:
         except (OSError, DawnToolError):
             return False
 
-    def plan_repair(self) -> ChangePlan:
-        """Plan (con vista previa y deshacer) que reescribe el .module del parche con el formato actual."""
+    def missing_sound_defaults(self, index: Index, extra: list[str] | tuple = (),
+                               fallback: Index | None = None) -> list[tuple[str, bytes]]:
+        """`_default.rat`/`_default.fda` que faltan en las carpetas de sonido del parche, con el contenido que
+        tienen en `index` (o en `fallback`). Cada carpeta `Data\\sound` de un módulo necesita los suyos: sin
+        ellos el juego anota «SOUND -- missing root default files for file Data:Sound» y en vez de cada sonido
+        suena un pitido (comprobado el 2026-12-01 con el Venerable trasplantado). `extra`: rutas de sonido
+        (`sound/...`) que se van a escribir y todavía no están en disco."""
+        sonidos = [p.lower() for p in extra if p.lower().startswith("sound/")]
+        raiz = self.data / "sound"
+        if raiz.is_dir():
+            sonidos += [f"sound/{p.relative_to(raiz).as_posix().lower()}" for p in raiz.rglob("*") if p.is_file()]
+        if not sonidos:
+            return []
+        escritos = set(sonidos)
+        carpetas = set()
+        for s in sonidos:
+            partes = s.split("/")[:-1]
+            carpetas.update("/".join(partes[:i]) for i in range(1, len(partes) + 1))
+        out = []
+        for c in sorted(carpetas):
+            for nombre in SOUND_DEFAULTS:
+                ruta = f"{c}/{nombre}"
+                if ruta in escritos:
+                    continue
+                e = next((v for idx in (index, fallback) if idx is not None for v in idx.versions(ruta)
+                          if v.source.module.lower() != self.name.lower()), None)
+                if e is not None:
+                    out.append((ruta, e.read()))
+        return out
+
+    def needs_repair(self, index: Index | None = None) -> bool:
+        """¿Hay algo que reparar? El .module de una versión anterior y, con `index`, los `_default` de sonido."""
+        return self.module_outdated() or (index is not None and bool(self.missing_sound_defaults(index)))
+
+    def plan_repair(self, index: Index | None = None) -> ChangePlan:
+        """Plan (con vista previa y deshacer) que reescribe el .module del parche con el formato actual y, con
+        `index`, agrega los `_default` de sonido que falten."""
         p = find_module_file(self.game_dir, self.name)
         if p is None:
             raise DawnToolError(f"No existe {self.name}.module.")
-        plan = ChangePlan(self.game_dir, f"Reparar {self.name}.module")
-        plan.write(p.name, self.module_text().encode("utf-8"))
+        plan = ChangePlan(self.game_dir, f"Reparar {self.name}")
+        if self.module_outdated():
+            plan.write(p.name, self.module_text().encode("utf-8"))
+        if index is not None:
+            for ruta, data in self.missing_sound_defaults(index):
+                plan.write(f"{self.name}/{self.data_rel(ruta)}", data)
         return plan
 
     def plan(self, description: str) -> ChangePlan:

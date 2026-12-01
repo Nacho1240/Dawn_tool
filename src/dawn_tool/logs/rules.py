@@ -256,7 +256,7 @@ def _r_mod_rechazado(c: _Ctx) -> None:
             cause += " El archivo actual ya no tiene campos demasiado largos: si lo cambiaste después, vuelve a probar."
         if parche:
             cause += " Es el mod de parches de Dawn Tool: ningún cambio del parche llegó al juego."
-            action = ("En la pestaña «Parche», usa «Reparar el .module del parche» y vuelve a lanzar la prueba "
+            action = ("En la pestaña «Parche», usa «Reparar el parche» y vuelve a lanzar la prueba "
                       "desde «Errores».")
         else:
             action = ("Acorta los campos indicados" if largos else
@@ -705,6 +705,34 @@ def _r_d3d(c: _Ctx) -> None:
         c.add(f)
 
 
+_SONIDO_RAIZ = re.compile(r"SOUND -- missing root default files for file (\S+)", re.IGNORECASE)
+
+
+def _r_sonido_raiz(c: _Ctx) -> None:
+    """Una carpeta `Data\\sound` sin `_default.rat`/`_default.fda`: en vez de cada sonido, un pitido
+    (comprobado el 2026-12-01: el parche tenía los sonidos del Venerable trasplantado y no los _default)."""
+    lineas = []
+    for i, e in enumerate(c.log.entries):
+        if _SONIDO_RAIZ.search(e.text):
+            c.used.add(i)
+            lineas.append(e.line)
+    if not lineas:
+        return
+    sin = []
+    if c.game_dir is not None:
+        for p in sorted(c.game_dir.iterdir()):
+            snd = next((x for x in (p / "Data").glob("[Ss]ound")), None) if (p / "Data").is_dir() else None
+            if snd is not None and snd.is_dir() and not (snd / "_default.rat").is_file():
+                sin.append(f"{p.name}\\Data\\sound no tiene _default.rat")
+    c.add(Finding("sonido_raiz", "error", "Una carpeta de sonido sin sus archivos _default",
+                  "La carpeta «sound» de un módulo no tiene _default.rat y _default.fda (los valores por defecto "
+                  "de los sonidos). Cada sonido que el juego busca ahí suena como un pitido. Pasa al copiar "
+                  "sonidos a un mod que no tenía la carpeta, por ejemplo con un trasplante.",
+                  "Si es el mod de parches, usa «Reparar el parche» en la pestaña «Parche». Si no, copia "
+                  "_default.rat y _default.fda de la carpeta sound de otro mod (y el _default.rat de cada "
+                  "subcarpeta).", lines=lineas, details=sin))
+
+
 _SCAR_START = re.compile(r"SCAR ERROR|FATAL Scar Error|OnFatalScarError|Could not execute rule|"
                          r"Error loading script file|attempt to (call|index|perform|compare)", re.IGNORECASE)
 _LUA_LINE = re.compile(r"Lua\s+(\S+?)\s+Ln\s+(\d+)|\[string \"(.+?)\"\]:(\d+)|([\w:/\\.-]+\.(?:scar|lua|ai))"
@@ -856,7 +884,7 @@ def _r_sin_regla(c: _Ctx) -> None:
                   details=[f"{n}×  {t}" for t, n in tipos.most_common(50)]))
 
 
-RULES = [_r_datos_fatales, _r_cierre, _r_mod_rechazado, _r_mod, _r_carpetas, _r_ucs_superpuesto, _r_textos, _r_archivos, _r_d3d, _r_scar, _r_ia,
+RULES = [_r_datos_fatales, _r_cierre, _r_mod_rechazado, _r_mod, _r_carpetas, _r_ucs_superpuesto, _r_textos, _r_archivos, _r_d3d, _r_sonido_raiz, _r_scar, _r_ia,
          _r_tiempos, _r_sin_regla]
 
 

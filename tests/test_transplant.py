@@ -67,6 +67,8 @@ ORIGEN = {
     "art/ui/ingame/orden_icons/otro_icon.tga": b"tga",
     "sound/speech/races/orden/grito/a.fda": b"fda",
     "sound/speech/races/orden/grito/a.con": b"con",
+    "sound/_default.rat": b"rat-origen",
+    "sound/speech/_default.rat": b"rat-speech-origen",
     HQ: rgd(spawner_ext=_t(squad_table=_t(squad_01="sbps\\races\\orden\\orden_squad_x.lua",
                                          squad_02="sbps\\races\\orden\\no_existe.lua"))),
     "Locale/Spanish/Origen.ucs": synth.make_ucs([(100, "Escuadra X"), (101, "Rifle"), (102, "Grito")]),
@@ -75,6 +77,8 @@ DESTINO = {
     "attrib/weapon/orden_rifle.rgd": rgd(ui_info=_t(screen_name_id="$7")),            # otro rifle: choca
     "art/events/unit_impact_events/orden_hit.events": ORIGEN["art/events/unit_impact_events/orden_hit.events"],
     "Locale/Spanish/Destino.ucs": synth.make_ucs([(100, "Otra cosa"), (102, "Grito")]),
+    "sound/_default.rat": b"rat-destino",
+    "sound/_default.fda": b"fda-destino",
 }
 
 
@@ -204,6 +208,13 @@ def test_trasplante_renombra_lo_que_choca_y_renumera_textos(tmp_path):
     assert [x.split(": ")[0] for x in cp.dropped] == [SQUAD]
     assert RgdFile.parse(i2.read(CUARTEL)).root["spawner_ext"]["squad_table"]["squad_02"] == \
         "sbps\\races\\orden\\orden_squad_x.lua"
+    # cada carpeta de sonido del parche lleva sus _default (sin ellos suena un pitido en vez de cada sonido):
+    # la versión del destino y, si el destino no la tiene, la del origen
+    snd = g / "DawnTool_Destino" / "Data" / "sound"
+    assert (snd / "_default.rat").read_bytes() == b"rat-destino"
+    assert (snd / "_default.fda").read_bytes() == b"fda-destino"
+    assert (snd / "speech" / "_default.rat").read_bytes() == b"rat-speech-origen"
+    assert not PatchMod.for_index(i2).needs_repair(i2)
     cat2 = TextCatalog.load(resolve(g, "DawnTool_Destino"))
     assert cat2.text(103)[0] == "Escuadra X" and cat2.text(101)[0] == "Rifle" and cat2.text(100)[0] == "Otra cosa"
     for i in (src, dst, i2):

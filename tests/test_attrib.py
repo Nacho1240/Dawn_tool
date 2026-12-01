@@ -429,3 +429,27 @@ def test_real_modelo_de_unidad(game_dir):
     assert t.data.hitpoints == 390 and t.data.cost["requisition"] == 47.5 and t.data.armour_type
     assert t.model in i and m.weapons(t)
     i.close()
+
+
+def test_reparar_los_default_de_sonido_del_parche(pidx, tmp_path):
+    # un parche con sonidos y sin los _default de su carpeta sound: en el juego, un pitido por cada sonido
+    g = pidx.resolved.game_dir
+    patch = PatchMod.for_index(pidx)
+    base = g / "MiMod" / "Data" / "sound"
+    (base / "speech").mkdir(parents=True)
+    (base / "_default.rat").write_bytes(b"rat")
+    (base / "_default.fda").write_bytes(b"fda")
+    (base / "speech" / "_default.rat").write_bytes(b"rat-speech")
+    voz = patch.data / "sound" / "speech" / "races" / "orden"
+    voz.mkdir(parents=True)
+    (voz / "hola.fda").write_bytes(b"fda")
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    assert not patch.module_outdated() and patch.needs_repair(i2)
+    assert {r for r, _d in patch.missing_sound_defaults(i2)} == {
+        "sound/_default.rat", "sound/_default.fda", "sound/speech/_default.rat"}
+    tx = patch.plan_repair(i2).apply(backup_root=tmp_path / "resp")
+    assert (patch.data / "sound" / "speech" / "_default.rat").read_bytes() == b"rat-speech"
+    assert not patch.needs_repair(Index.build(resolve(g, "DawnTool_MiMod")))
+    tx.undo()
+    assert not (patch.data / "sound" / "_default.rat").exists()
+    i2.close()

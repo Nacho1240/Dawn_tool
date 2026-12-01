@@ -67,8 +67,8 @@ class PatchTab(QWidget):
         self.btn_traer.setToolTip("Cambios aplicados antes de existir el parche (directo en el mod): se copian al "
                                   "parche con su receta y el mod vuelve a como estaba.")
         self.btn_traer.clicked.connect(self._traer)
-        self.btn_reparar = QPushButton("Reparar el .module del parche")
-        self.btn_reparar.setToolTip("Reescribe DawnTool_<mod>.module con el formato que el juego acepta")
+        self.btn_reparar = QPushButton("Reparar el parche")
+        self.btn_reparar.setToolTip("Reescribe DawnTool_<mod>.module con el formato que el juego acepta y agrega los _default de sonido que falten")
         self.btn_reparar.clicked.connect(self._reparar)
         self.btn_reparar.setVisible(False)
         for b in (self.btn_crear, self.btn_reaplicar, self.btn_traer, self.btn_reparar):
@@ -102,7 +102,9 @@ class PatchTab(QWidget):
         self.btn_crear.setEnabled(idx is not None and patch is None)
         self.btn_reaplicar.setEnabled(patch is not None)
         self.btn_traer.setEnabled(patch is not None)
-        reparar = patch is not None and patch.needs_repair()
+        modulo_viejo = patch is not None and patch.module_outdated()
+        sonido = patch.missing_sound_defaults(idx) if patch is not None and idx is not None else []
+        reparar = modulo_viejo or bool(sonido)
         self.btn_reparar.setVisible(reparar)
         if idx is None:
             self.lbl.setText("Abre un mod.")
@@ -124,7 +126,10 @@ class PatchTab(QWidget):
                          "En el juego, elige este mod para jugar con los cambios."
                          + ("<br><span style='color:#c62828'><b>El .module del parche es de una versión anterior "
                             "que el juego no acepta</b> (lo carga como Dark Crusade sin mod). Usa «Reparar el "
-                            ".module del parche».</span>" if reparar else ""))
+                            "parche».</span>" if modulo_viejo else "")
+                         + (f"<br><span style='color:#c62828'><b>A las carpetas de sonido del parche les faltan "
+                            f"{len(sonido)} archivos _default</b>: en el juego suena un pitido en vez de esos "
+                            "sonidos. Usa «Reparar el parche».</span>" if sonido else ""))
         self.tbl.setRowCount(len(self.book.recetas))
         for row, r in enumerate(reversed(self.book.recetas)):
             for col, v in enumerate([r.fecha.replace("T", " ")[:19], r.descripcion, r.origen, len(r.operaciones)]):
@@ -145,14 +150,14 @@ class PatchTab(QWidget):
         if patch is None:
             return
         try:
-            plan = patch.plan_repair()
+            plan = patch.plan_repair(self.win.index)
             lineas = [ln for p in plan.preview() for ln in (p.diff or f"{p.kind.value}: {p.rel}").splitlines()]
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
-        if confirmar(self, "Reparar el .module del parche",
-                     f"Se reescribe <b>{patch.name}.module</b> (con respaldo y deshacer). Los archivos del parche "
-                     "y las recetas no cambian.", lineas):
+        if confirmar(self, "Reparar el parche",
+                     f"Se reescribe <b>{patch.name}.module</b> si es de una versión anterior y se agregan los "
+                     "_default de sonido que falten (con respaldo y deshacer). Las recetas no cambian.", lineas):
             self.win.aplicar(plan)
 
     def _reaplicar(self) -> None:

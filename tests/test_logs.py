@@ -371,7 +371,7 @@ def test_modulo_rechazado_por_el_juego(tmp_path):
     f = next(x for x in d.findings if x.rule == "mod_rechazado")
     assert "UIName tiene 39 caracteres (máximo 31)" in f.cause
     assert f.severity == "error" and "DawnTool_DOW3G_Data_DC.module" in f.title
-    assert "Reparar el .module" in f.action and len(f.lines) == 2
+    assert "Reparar el parche" in f.action and len(f.lines) == 2
     assert not any(x.rule == "sin_regla" for x in d.findings)
 
 
@@ -406,3 +406,18 @@ def test_cuelgue_al_salir():
     assert f.severity == "aviso" and f.title == "El juego se colgó al cerrarse"
     assert f.cause.startswith("La partida se jugó") and "menú principal" in f.action
 
+
+
+def test_carpeta_de_sonido_sin_default(tmp_path):
+    (tmp_path / "MiMod" / "Data" / "sound").mkdir(parents=True)
+    (tmp_path / "Otro" / "Data" / "sound").mkdir(parents=True)
+    (tmp_path / "Otro" / "Data" / "sound" / "_default.rat").write_bytes(b"rat")
+    cuerpo = "".join(x + chr(10) for x in [
+        "20:18:19.71   SOUND -- missing root default files for file Data:Sound",
+        "20:18:21.46   SOUND -- missing root default files for file Data:Sound",
+    ])
+    d = diagnose(WarningsLog.parse(_log(cuerpo)), game_dir=tmp_path)
+    f = next(x for x in d.findings if x.rule == "sonido_raiz")
+    assert f.severity == "error" and f.count == 2 and "pitido" in f.cause and "Reparar el parche" in f.action
+    assert f.details == ["MiMod\Data\sound no tiene _default.rat"]
+    assert not any(x.rule == "sin_regla" for x in d.findings)

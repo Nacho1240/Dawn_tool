@@ -341,6 +341,10 @@ def build_plan(cp: CopyPlan, patch, dst_cat=None, *, label=None, production: lis
         if not cp.clone:
             ops.append(Operation(d, "traer", valor=f"{cp.src.resolved.name}:{s}"))
         plan.write(patch.data_rel(nombre), data)
+    # sin los _default de cada carpeta de sonido, el juego hace un pitido en vez de cada sonido
+    for ruta, data in patch.missing_sound_defaults(cp.dst, [d for _s, d in cp.files], fallback=cp.src):
+        plan.write(patch.data_rel(ruta), data)
+        ops.append(Operation(ruta, "traer", valor=f"{cp.dst.resolved.name}:{ruta}"))
     for doc, cambios in cp.new_texts.items():
         target, data, text_ops, warnings = text_changes(dst_cat, patch, doc, cambios)
         plan.write(target, data)

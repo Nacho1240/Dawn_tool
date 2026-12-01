@@ -399,3 +399,34 @@ def test_dialogo_diccionario(app, tmp_path, monkeypatch):
     dlg._probar()
     assert "Correcto" in dlg.lbl_probar.text() and dlg.tbl.rowCount() == 0
     win.close()
+
+
+def test_comparar_versiones(app, tmp_path, monkeypatch):
+    import test_attrib
+    import test_versions
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_attrib.MOD})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    viejo = tmp_path / "MiMod_viejo"
+    test_versions._escribir(viejo, {"Data/attrib/weapon/espada.rgd": test_versions._arma(1, 2)})
+
+    from dawn_tool.gui.main_window import MainWindow
+    from dawn_tool.gui.versions_dialog import VersionsDialog
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None and win.tab_dano.users is not None)
+    _fin_tareas(app)
+    dlg = VersionsDialog(win)
+    assert dlg.cmb_nuevo.currentText().endswith("MiMod")
+    dlg.txt_viejo.setText(str(viejo))
+    dlg._comparar()
+    _esperar(app, lambda: dlg.diff is not None)
+    _fin_tareas(app)
+    titulos = [dlg.tree.topLevelItem(i).text(0) for i in range(dlg.tree.topLevelItemCount())]
+    assert any(t.startswith("Archivos cambiados (1)") for t in titulos)
+    # marine usa la espada que cambió; las unidades que la carpeta vieja no tenía también cuentan
+    from dawn_tool.diff.versions import affected_units
+    af = {a.unit: a.reasons for a in affected_units(dlg.diff, win.tab_dano.users)}
+    assert f"Unidades afectadas ({len(af)})" in titulos
+    assert any(r.startswith("arma espada.rgd: cambiado") for r in af["attrib/ebps/marine.rgd"])
+    win.close()

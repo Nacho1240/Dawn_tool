@@ -132,14 +132,15 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Asistente de traducción (12) hecho (2026-12-01), `texts/translate.py` y pestaña «Traducción»:** empareja cada `.ucs` del mod en un idioma de origen (por defecto inglés) con el que gana en el idioma activo (el del parche o el de la carpeta del mod) y marca cada ID como traducido, sin traducir (no existe o es igual al original; los vacíos no cuentan) o «el original cambió». Guarda en el parche `Locale/<Idioma>/<archivo>.ucs` (copia completa con los IDs del original, los no traducidos con el texto original y los que solo tenía la traducción) y `traducciones.json`, la memoria con el original de cada traducción: tras una actualización avisa qué revisar y sugiere traducciones para IDs nuevos o movidos con el mismo texto original. «Guardar todos los archivos en el parche» copia una traducción que hoy está solo en la carpeta del mod. Con 3rd Generation: 5 archivos en 0,23 s; en `DOW3G.ucs`, 3548 traducidos, 932 sin traducir y 159 con sugerencia. Las recetas `texto` del gestor y la traducción escriben el mismo archivo: si se usan los dos en un archivo sin versión en el idioma activo en el mod, «Volver a aplicar las recetas» no puede rehacer las `texto` (avisa que el mod no trae ese `.ucs`).
 
-### Próxima sesión: etapa 7 (lo que falta)
+**Comparar versiones (13) hecho (2026-12-01), `diff/versions.py`, botón «Comparar con otra versión…» de «Resumen» y `dawn-tool comparar ANTERIOR NUEVA`:** compara dos carpetas de un mod: archivos nuevos, borrados y cambiados; en los RGD, campo por campo (con los nombres del diccionario), y en los `.ucs`, texto por texto. Los datos (`.rgd`, `.ucs`, `.lua`, `.ai`, `.scar`…) se comparan siempre por contenido; modelos, texturas y sonido, por tamaño (o por contenido con la opción lenta). Con el mod abierto dice qué unidades quedan afectadas (las que cambian y las que usan un arma cambiada) y qué recetas del parche tocan valores que cambiaron. `DOW3G_Assets` (65.000 archivos) se recorre en 8,4 s con `os.scandir` (con `os.walk` y `stat` eran 131 s).
 
-El usuario hace las comprobaciones en el juego (parche, traer el cambio del 29-11, lanzador y si `-dev` cambia el log). Al volver, preguntarle el resultado y anotarlo en `docs/REFERENCIA.md`.
+**Etapa 7 terminada.**
 
-1. Etapa 7: comparación de versiones (13).
-2. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
+### Próxima sesión: etapa 8
 
-Para la etapa 7: el gestor de `.ucs` (7) puede agregar los textos que el intérprete marca como faltantes; `logs/rules._ampliable` ya calcula qué `.ucs` puede crecer hasta un ID sin cruzarse con otro rango. Los textos del parche irán en `DawnTool_<mod>\Locale\<idioma>` como copia completa del `.ucs` original.
+1. Etapa 8: detector de conflictos (10), empaquetador (8) con escritura de SGA y árbol tecnológico (9), en ese orden (el detector es el más barato).
+2. Opcional: la edición masiva sigue aplicando el % sobre el valor actual; se le puede dar el modo «respecto al original» del editor de daño si el usuario lo pide.
+3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
 
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).

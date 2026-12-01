@@ -296,6 +296,10 @@ class MainWindow(QMainWindow):
         self.btn_dic.setToolTip("Cuántos campos de los RGD tienen nombre, aprender nombres nuevos y probar uno a mano")
         self.btn_dic.clicked.connect(self._diccionario)
         fila.addWidget(self.btn_dic)
+        self.btn_ver = QPushButton("Comparar con otra versión…")
+        self.btn_ver.setToolTip("Qué cambió entre dos versiones del mod: archivos, campos, textos, unidades y recetas")
+        self.btn_ver.clicked.connect(self._versiones)
+        fila.addWidget(self.btn_ver)
         v.addLayout(fila)
         self.lst_problemas = QListWidget()
         self.lst_problemas.setWordWrap(True)
@@ -315,6 +319,11 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.dictionary_dialog import DictionaryDialog
         self._dlg_dic = DictionaryDialog(self)
         self._dlg_dic.show()
+
+    def _versiones(self) -> None:
+        from dawn_tool.gui.versions_dialog import VersionsDialog
+        self._dlg_ver = VersionsDialog(self)
+        self._dlg_ver.show()
 
     def _llenar_resumen(self) -> None:
         idx = self.index

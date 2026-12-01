@@ -244,6 +244,39 @@ def _cmd_lanzar(args: argparse.Namespace) -> int:
     return _diagnosticar(args, ruta)
 
 
+def _cmd_comparar(args: argparse.Namespace) -> int:
+    from dawn_tool.diff import versions as v
+    from dawn_tool.errors import ConfigError
+
+    viejo, nuevo = Path(args.anterior), Path(args.nueva)
+    for p in (viejo, nuevo):
+        if not p.is_dir():
+            raise ConfigError(f"No existe la carpeta {p}.")
+    label = None
+    if not args.sin_mod:
+        _r, idx = _abrir_indice(args)
+        from dawn_tool.index.dictionary import build_dictionary
+        label = build_dictionary(idx).label
+        idx.close()
+    d = v.compare(viejo, nuevo, label=label, deep=args.contenido)
+    print(d.summary())
+    for kind in (v.CAMBIADO, v.NUEVO, v.BORRADO):
+        fs = d.by_kind(kind)
+        if fs:
+            print(f"\n{kind} ({len(fs)}):")
+        for f in fs[:args.mostrar]:
+            print(f"  {f.rel}" + (" (por tamaño)" if f.by_size_only else ""))
+            for c in d.fields.get(f.rel, [])[:10]:
+                print(f"      {c.field}: {c.old!r} -> {c.new!r}")
+        if len(fs) > args.mostrar:
+            print(f"  … y {len(fs) - args.mostrar} más")
+    if d.texts:
+        print(f"\nTextos distintos ({len(d.texts)}):")
+        for t in d.texts[:args.mostrar]:
+            print(f"  {t.id} ({t.file}): {t.old!r} -> {t.new!r}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="dawn-tool", description="Herramientas para mods de Dark Crusade.")
     ap.add_argument("--version", action="version", version=f"dawn-tool {__version__}")
@@ -284,6 +317,15 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--sin-mod", action="store_true", help="no abrir el mod (más rápido, menos detalle)")
     e.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
     e.set_defaults(func=_cmd_errores)
+
+    co = sub.add_parser("comparar", help="qué cambió entre dos versiones de un mod (dos carpetas)")
+    co.add_argument("anterior", help="carpeta de la versión anterior")
+    co.add_argument("nueva", help="carpeta de la versión nueva")
+    co.add_argument("--contenido", action="store_true", help="comparar también modelos y texturas (lento)")
+    co.add_argument("--mostrar", type=int, default=30, help="cuántas filas mostrar por grupo (30)")
+    co.add_argument("--sin-mod", action="store_true", help="no abrir el mod (los campos salen como hash)")
+    co.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    co.set_defaults(func=_cmd_comparar)
 
     la = sub.add_parser("lanzar", help="abrir el juego con el mod y analizar el log al cerrarlo")
     la.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")

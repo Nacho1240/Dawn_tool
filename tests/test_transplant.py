@@ -1,0 +1,156 @@
+"""Clonado y trasplante (etapa 9): árbol de dependencias y comparación con el destino."""
+
+import synth
+from dawn_tool.formats.rgd import RgdFile, RgdTable
+from dawn_tool.index.indexer import Index
+from dawn_tool.index.resolver import resolve
+from dawn_tool.texts.catalog import TextCatalog
+from dawn_tool.transplant import analysis as A
+from dawn_tool.transplant import deps as D
+
+
+def _t(**kw) -> RgdTable:
+    t = RgdTable()
+    for k, v in kw.items():
+        t[k] = v
+    return t
+
+
+def rgd(**ext) -> bytes:
+    f = RgdFile()
+    for k, v in ext.items():
+        f.root[k] = v
+    return f.to_bytes()
+
+
+def _mod(name, files, req=("DXP2",)):
+    keys = [("UIName", name), ("Playable", "1"), ("ModFolder", name), ("DataFolder.1", "Data")]
+    keys += [(f"RequiredMod.{i}", r) for i, r in enumerate(req, 1)]
+    return keys, {(k if k.startswith("Locale/") else f"Data/{k}"): v for k, v in files.items()}
+
+
+SQUAD = "attrib/sbps/races/orden/orden_squad_x.rgd"
+HQ = "attrib/ebps/races/orden/structures/orden_hq.rgd"
+MODELO = synth.make_chunky([synth.Fold("RSGM", [synth.Data("SSHR", b"x", 2, name="Art/EBPs/Races/Orden/Tex/x_tex")],
+                                       version=3, name="modelo")])
+
+ORIGEN = {
+    SQUAD: rgd(
+        squad_loadout_ext=_t(trooper_base=_t(type="ebps\\races\\orden\\troops\\orden_x.lua")),
+        squad_ui_ext=_t(ui_info=_t(screen_name_id="$100", help_text_id="$0", icon_name="orden_icons/x_icon")),
+        squad_formation_ext=_t(idle_formation="formations\\block.lua"),
+        squad_requirement_ext=_t(requirements=_t(required_1=_t(**{
+            "$REF": "requirements\\required_structure.lua",
+            "structure_name": "ebps\\races\\orden\\structures\\orden_hq.lua"})))),
+    "attrib/ebps/races/orden/troops/orden_x.rgd": rgd(
+        entity_blueprint_ext=_t(**{"$REF": "ebpextensions\\entity_blueprint_ext.lua",
+                                   "animator": "Races/Orden/Troops/x"}),
+        combat_ext=_t(hardpoints=_t(hardpoint_01=_t(weapon_table=_t(weapon_01=_t(
+            weapon="weapon\\orden_rifle.lua"))))),
+        ability_ext=_t(abilities=_t(ability_01="abilities\\orden_grito.lua")),
+        event_manager_ext=_t(event_01=_t(event_name="unit_impact_events/orden_hit")),
+        ui_ext=_t(screen_name_id="$100")),
+    "attrib/weapon/orden_rifle.rgd": rgd(fired_projectile="orden_bala", ui_info=_t(screen_name_id="$101")),
+    "attrib/ebps/races/orden/projectiles/orden_bala.rgd": rgd(),
+    "attrib/abilities/orden_grito.rgd": rgd(speech_directory="Speech/Races/Orden/Grito",
+                                            child_ability_name="no_existe", ui_info=_t(screen_name_id="$102")),
+    "art/ebps/races/orden/troops/x.whm": MODELO,
+    "art/ebps/races/orden/troops/x.whe": b"Relic Chunky....orden_fx\\muzzleDATAEVNT....",
+    "art/ebps/races/orden/tex/x_tex.rsh": b"rsh",
+    "art/ebps/races/orden/tex/x_tex.wtp": b"wtp",
+    "art/fx/orden_fx/muzzle.lua": b"Texture = 'Data:Art/FX/orden_fx/humo.dds'",
+    "art/fx/orden_fx/humo.dds": b"dds",
+    "art/events/unit_impact_events/orden_hit.events": b"Relic Chunky..races\\orden\\hit..",
+    "sound/races/orden/hit.rat": b"rat",
+    "art/ui/ingame/orden_icons/x_icon.tga": b"tga",
+    "art/ui/ingame/orden_icons/x_icon__orden_rifle.tga": b"tga",
+    "art/ui/ingame/orden_icons/otro_icon.tga": b"tga",
+    "sound/speech/races/orden/grito/a.fda": b"fda",
+    "sound/speech/races/orden/grito/a.con": b"con",
+    HQ: rgd(spawner_ext=_t(squad_table=_t(squad_01="sbps\\races\\orden\\orden_squad_x.lua",
+                                         squad_02="sbps\\races\\orden\\no_existe.lua"))),
+    "Locale/Spanish/Origen.ucs": synth.make_ucs([(100, "Escuadra X"), (101, "Rifle"), (102, "Grito")]),
+}
+DESTINO = {
+    "attrib/weapon/orden_rifle.rgd": rgd(ui_info=_t(screen_name_id="$7")),            # otro rifle: choca
+    "art/events/unit_impact_events/orden_hit.events": ORIGEN["art/events/unit_impact_events/orden_hit.events"],
+    "Locale/Spanish/Destino.ucs": synth.make_ucs([(100, "Otra cosa"), (102, "Grito")]),
+}
+
+
+def _juego(tmp_path):
+    g = synth.make_game(tmp_path / "juego", extra_modules={"Origen": _mod("Origen", ORIGEN),
+                                                           "Destino": _mod("Destino", DESTINO)})
+    # la formación viene del juego base
+    f = g / "DXP2" / "Data" / "attrib" / "formations"
+    f.mkdir(parents=True)
+    (f / "block.rgd").write_bytes(rgd())
+    return g
+
+
+def test_arbol_de_dependencias_de_un_squad(tmp_path):
+    g = _juego(tmp_path)
+    idx = Index.build(resolve(g, "Origen"))
+    tree = D.build(idx, [SQUAD])
+    assert set(tree.files) == {
+        SQUAD, "attrib/ebps/races/orden/troops/orden_x.rgd", "attrib/formations/block.rgd",
+        "attrib/weapon/orden_rifle.rgd", "attrib/ebps/races/orden/projectiles/orden_bala.rgd",
+        "attrib/abilities/orden_grito.rgd",
+        "art/ebps/races/orden/troops/x.whm", "art/ebps/races/orden/troops/x.whe",
+        "art/ebps/races/orden/tex/x_tex.rsh", "art/ebps/races/orden/tex/x_tex.wtp",
+        "art/fx/orden_fx/muzzle.lua", "art/fx/orden_fx/humo.dds",
+        "art/events/unit_impact_events/orden_hit.events", "sound/races/orden/hit.rat",
+        "art/ui/ingame/orden_icons/x_icon.tga", "art/ui/ingame/orden_icons/x_icon__orden_rifle.tga",
+        "sound/speech/races/orden/grito/a.fda", "sound/speech/races/orden/grito/a.con",
+    }
+    # el $REF de la plantilla del motor no es una dependencia; el requisito no se copia
+    assert HQ not in tree.files
+    assert [(r.value, r.target) for r in tree.requirements] == [
+        ("ebps\\races\\orden\\structures\\orden_hq.lua", HQ)]
+    assert dict(tree.texts) == {100: [SQUAD, "attrib/ebps/races/orden/troops/orden_x.rgd"],
+                                101: ["attrib/weapon/orden_rifle.rgd"], 102: ["attrib/abilities/orden_grito.rgd"]}
+    assert [r.value for r in tree.missing] == ["no_existe"]
+    assert tree.files["art/fx/orden_fx/humo.dds"].kind == D.EFECTO
+    assert tree.files["art/ebps/races/orden/tex/x_tex.rsh"].kind == D.TEXTURA
+    assert tree.chain("art/fx/orden_fx/humo.dds") == [
+        SQUAD, "attrib/ebps/races/orden/troops/orden_x.rgd", "art/ebps/races/orden/troops/x.whe",
+        "art/fx/orden_fx/muzzle.lua", "art/fx/orden_fx/humo.dds"]
+    idx.close()
+
+
+def test_un_edificio_arrastra_lo_que_produce(tmp_path):
+    g = _juego(tmp_path)
+    idx = Index.build(resolve(g, "Origen"))
+    tree = D.build(idx, [HQ])
+    assert SQUAD in tree.files and "attrib/weapon/orden_rifle.rgd" in tree.files
+    assert "sbps\\races\\orden\\no_existe.lua" in [r.value for r in tree.missing]
+    idx.close()
+
+
+def test_comparacion_con_el_destino(tmp_path):
+    g = _juego(tmp_path)
+    rs, rd = resolve(g, "Origen"), resolve(g, "Destino")
+    src, dst = Index.build(rs), Index.build(rd)
+    an = A.analyze(D.build(src, [SQUAD]), src, dst, TextCatalog.load(rs), TextCatalog.load(rd))
+    st = {f.dep.path: f.status for f in an.files}
+    assert st["attrib/weapon/orden_rifle.rgd"] == A.CHOCA
+    assert st["art/events/unit_impact_events/orden_hit.events"] == A.IGUAL
+    assert st["attrib/formations/block.rgd"] == A.DEL_JUEGO
+    assert st[SQUAD] == A.FALTA
+    assert len(an.to_copy) == len(an.files) - 2
+    assert {x.id: x.status for x in an.texts} == {100: A.TEXTO_CHOCA, 101: A.TEXTO_FALTA, 102: A.TEXTO_IGUAL}
+    [r] = an.broken_requirements
+    assert r.ref.target == HQ
+    s = an.summary()
+    assert "1 chocan" in s and "1 son del juego" in s and "1 no existen en el destino" in s
+    src.close()
+    dst.close()
+
+
+def test_el_requisito_que_viene_en_el_trasplante_no_esta_roto(tmp_path):
+    g = _juego(tmp_path)
+    src, dst = Index.build(resolve(g, "Origen")), Index.build(resolve(g, "Destino"))
+    an = A.analyze(D.build(src, [SQUAD, HQ]), src, dst)
+    assert an.broken_requirements == [] and an.texts == []
+    src.close()
+    dst.close()

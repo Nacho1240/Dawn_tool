@@ -345,6 +345,59 @@ def _cmd_conflictos(args: argparse.Namespace) -> int:
     return 1 if rep.real_conflicts else 0
 
 
+def _cmd_dependencias(args: argparse.Namespace) -> int:
+    from collections import Counter
+
+    from dawn_tool.index.dictionary import build_dictionary
+    from dawn_tool.index.indexer import Index
+    from dawn_tool.index.resolver import resolve
+    from dawn_tool.texts.catalog import TextCatalog
+    from dawn_tool.transplant import analysis as A
+    from dawn_tool.transplant import deps as D
+
+    rd, dst = _abrir_indice(args)
+    if args.de:
+        rs = resolve(dst.resolved.game_dir, args.de)
+        src = Index.build(rs)
+    else:
+        rs, src = rd, dst
+    raices = []
+    for u in args.unidad:
+        p = D.find_root(src, u)
+        if p is None:
+            print(f"No se encontró «{u}» en sbps ni en ebps de {rs.name}.")
+            return 1
+        raices.append(p)
+    tree = D.build(src, raices, label=build_dictionary(src).label)
+    an = A.analyze(tree, src, dst, TextCatalog.load(rs), TextCatalog.load(rd))
+    print(f"{', '.join(raices)}\nde {rs.name} a {rd.name}: {an.summary()}")
+    cuenta = Counter((f.dep.kind, f.status) for f in an.files)
+    for kind in sorted({k for k, _s in cuenta}):
+        print(f"  {kind:8} " + ", ".join(f"{s} {n}" for (k, s), n in sorted(cuenta.items()) if k == kind))
+    if an.by_status(A.CHOCA):
+        print("\nChocan con un archivo distinto del destino (se copiarán con otro nombre):")
+        for f in an.by_status(A.CHOCA)[:args.mostrar]:
+            print(f"    {f.dep.path}  (destino: {f.module_dst})")
+    textos = [t for t in an.texts if t.status == A.TEXTO_CHOCA]
+    if textos:
+        print("\nTextos cuyo ID usa otro texto en el destino (se renumerarán):")
+        for t in textos[:args.mostrar]:
+            print(f"    ${t.id}: «{t.text[:50]}» / en el destino «{t.dst_text[:50]}»")
+    rotos = {r.ref.target or r.ref.value: r for r in an.broken_requirements}
+    if rotos:
+        print("\nRequisitos que no existen en el destino (habrá que cambiarlos o traerlos también):")
+        for k, r in list(rotos.items())[:args.mostrar]:
+            print(f"    {k}  (lo pide {r.ref.source})")
+    if tree.missing:
+        print("\nReferencias que no existen ni en el origen:")
+        for m in tree.missing[:args.mostrar]:
+            print(f"    {m.source}: {m.field} = {m.value}")
+    src.close()
+    if src is not dst:
+        dst.close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="dawn-tool", description="Herramientas para mods de Dark Crusade.")
     ap.add_argument("--version", action="version", version=f"dawn-tool {__version__}")
@@ -405,6 +458,13 @@ def build_parser() -> argparse.ArgumentParser:
     cf.add_argument("--mostrar", type=int, default=30, help="cuántos archivos con conflicto mostrar (30)")
     cf.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado como A")
     cf.set_defaults(func=_cmd_conflictos)
+
+    de = sub.add_parser("dependencias", help="todo lo que necesita una unidad o un edificio y qué falta en el destino")
+    de.add_argument("unidad", nargs="+", help="sbps o ebps: ruta (attrib/sbps/…) o nombre (chaos_marine_squad)")
+    de.add_argument("--de", metavar="MOD", help="mod de origen (si no, el mismo: clonado)")
+    de.add_argument("--mostrar", type=int, default=20, help="cuántos elementos mostrar por lista (20)")
+    de.add_argument("--mod", metavar="NOMBRE", help="mod de destino en vez del configurado")
+    de.set_defaults(func=_cmd_dependencias)
 
     co = sub.add_parser("comparar", help="qué cambió entre dos versiones de un mod (dos carpetas)")
     co.add_argument("anterior", help="carpeta de la versión anterior")

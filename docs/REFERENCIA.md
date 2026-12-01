@@ -303,6 +303,21 @@ Causas de fallo que **no** aparecen bien explicadas en el log y que el intérpre
 - Hay que distinguir unidades de escaramuza y de campaña.
 - Un arma puede estar referenciada por muchas unidades. Antes de cambiarla, mostrar quién más la usa.
 
+### Dependencias de una unidad (2026-12-01, `transplant/deps.py`)
+
+Inventario de los campos de texto de `sbps`, `ebps`, `weapon`, `abilities`, `research` y `addons` de 3rd Generation. Formas de referencia **[confirmado]**:
+
+- **A otro RGD:** `'weapon\chaos_bolter.lua'` o `.rgd` → `attrib/weapon/chaos_bolter.rgd` (armas de los hardpoints, `ability_NN`, `squad_loadout_ext/trooper_base/type`, `leader/type`, `idle_formation`, `spawn_on_death`, `spawned_entity_name`…). Por nombre solo, sin carpeta: `fired_projectile`, `projectile_name` (ebps de proyectiles), `child_ability_name`, `referenced_weapon_name`, `spawned_entity`/`spawned_squad`, `spawn_slot_X_entity`/`_squad`, `squad_replacement_name`.
+- **Plantillas:** los `$REF` anidados (`ebpextensions\…`, `sbpextensions\…`, `tables\…`, `requirements\…`) son plantillas del motor, no dependencias.
+- **Requisitos:** todo lo que está bajo una tabla `requirements` (`structure_name`, `research_name`, `global_addon_name`… con ruta o con nombre solo, como `'chaos_bloodthirster_research'`).
+- **Modelo:** `animator = 'Races/Chaos/Troops/hh_chaos_space_marine'` → `art/ebps/…/hh_chaos_space_marine.whm`, `.whe` y `.lua`, todos con el mismo nombre. Las texturas externas salen del `.whm` (`SSHR`).
+- **Iconos:** `icon_name = 'chaos_icons/havocs_icon'` → `art/ui/ingame/chaos_icons/havocs_icon.tga`, más las variantes por arma `havocs_icon__chaos_flamer.tga`.
+- **Eventos:** `event_name`, `death_event`, `trooper_event`, los tipos de suelo (`dirtsand`, `grass`, `rock`, `water`) y otros → `art/events/<valor>.events`; a veces con `data:` y la extensión. Dentro del `.events` (chunky), `'unit_flame_fx\chaos_flamer_hit_combo'` → `art/fx/….lua`, y rutas de sonido `races\chaos\…` → `sound/….rat` o `.con`. El `.whe` también nombra efectos con carpeta.
+- **Voces:** `speech_directory = 'Speech/Races/Chaos_Marines/Aspiring'` → la carpeta `sound/speech/…`. Muchas no están en el índice: las voces del idioma vienen en `Locale\<idioma>\…-Sound-Speech.sga`, y hay valores relativos (`'ability/frag_grenades'`).
+- **Textos:** `'$90104'` (y `'$0'`, que es vacío).
+
+Resultados: el escuadrón de marines del Caos de 3rd Generation junta 382 archivos (25 RGD, 9 de modelo, 23 texturas, 16 iconos, 50 eventos, 105 efectos, 154 sonidos) y 71 textos en 0,7 s; el templo del Caos, con todo lo que produce, 1812 archivos en 4,7 s. **Inquisition Daemonhunt → 3rd Generation, Dreadknight:** 252 archivos; faltan 97 (13,4 MB), 8 chocan (`formations/block.rgd` y las texturas compartidas `gk_*.rsh`, que 3rd Generation tiene en otra versión), 52 iguales y 95 del juego. Los 15 textos que «chocan» son la traducción al español del mismo texto (3rd Generation trae textos de Inquisition traducidos). El Dreadknight de Inquisition nombra 10 eventos de Dark Eldar y Sisters que el mod no trae (vienen de los mods que requiere).
+
 ---
 
 ## 7. Licencias de las fuentes

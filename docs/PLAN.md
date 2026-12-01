@@ -146,9 +146,11 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Etapa 8 terminada.**
 
+**Etapa 9, fase (a) hecha (2026-12-01), `transplant/deps.py`, `transplant/analysis.py` y `dawn-tool dependencias UNIDAD [--de ORIGEN]`:** `deps.build` sigue las referencias desde un sbps o ebps (RGD, modelo y texturas, iconos, eventos, efectos, sonidos y voces, textos) y aparta los requisitos; `analysis.analyze` compara con el destino: cada archivo falta, es igual, es del juego o choca; cada texto falta, es igual o choca; y qué requisitos no existen en el destino. Formas de referencia en REFERENCIA, «Dependencias de una unidad». El juego lee los SGA de Dawn Tool (confirmado por el usuario).
+
 ### Próxima sesión: etapa 9
 
-1. Preguntar al usuario el resultado de «Probar el paquete en el juego» y anotarlo (REFERENCIA, SGA), y si probó en el juego un cambio del editor del árbol (por ejemplo, el requisito del Monolito Activo).
+1. Preguntar si probó en el juego un cambio del editor del árbol (por ejemplo, el requisito del Monolito Activo).
 2. Etapa 9: motor común del clonado (6) y del trasplante (11), en el orden de fases (a) análisis, (b) copia con renombrado y renumeración, (c) integración al menú de construcción. Se apoya en `tech/edit.py` (`add_production`), `texts/catalog.py` (IDs libres y `plan_texts`) y el modelo de unidad.
 Nota: la edición masiva también tiene el modo «respecto al original» (por defecto) y fijar un valor reemplaza las recetas anteriores del campo; `patch.recipes.original_source` da la versión original (también de las copias).
 3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.

@@ -46,14 +46,46 @@ Límites a avisar en el informe: los `.scar` y la IA (`.ai`) nombran unidades po
 Lo más riesgoso: el diccionario de RGD, el asistente de clonado y el editor del árbol tecnológico.
 Lo que más rinde por esfuerzo: la búsqueda, el gestor de `.ucs`, el revisor de rutas y el detector de conflictos.
 
+## Mejoras aprobadas (2026-11-30)
+
+### Cambios de base (afectan a todo lo que viene)
+
+| # | Mejora | Complejidad | Qué es |
+|---|---|---|---|
+| B1 | Mod de parches | Media | Dawn Tool no escribe en el mod original. Crea un mod propio y pequeño (por ejemplo `DawnTool_<mod>`) con su `.module`, que requiere al mod original (`RequiredMod.1 = <mod>`) y guarda solo los archivos cambiados. Por el orden de prioridad confirmado, el juego usa la versión del parche. Deshacer es borrar el archivo del parche; el original nunca se toca y los cambios sobreviven a una actualización del mod. El lanzador abre el mod de parches |
+| B2 | Recetas de cambios | Media | Cada cambio se guarda también como operación declarativa (archivo, campo, operación, valor; por ejemplo "arma X, `max_damage` ×1,2") en un archivo de recetas del mod de parches. Permite volver a aplicar todo sobre una versión nueva del mod, ver una lista legible de cambios y generar un registro de cambios para publicar. Si al reaplicar un campo cambió en el original, se avisa en vez de pisarlo |
+| B3 | Modelo de unidad compartido | Media-alta | Una pieza común "Unidad" (squad → miembros → entidades → hardpoints → armas, más costo, vida, moral, habilidades, requisitos, textos y modelo) que usan el editor de daño, la edición masiva, el árbol tecnológico, el clonado y el trasplante. Sale de lo que ya hace el editor de daño |
+| B4 | Caché del índice | Media | Guardar el índice en disco y actualizarlo por fecha de modificación y tamaño, para abrir al instante y releer solo lo cambiado. Vigilar las carpetas (`QFileSystemWatcher`) para que la interfaz se actualice si se edita algo por fuera |
+
+Decisiones a tomar al implementar B1 y B2 **[decidir]**: nombre y ubicación del mod de parches, formato del archivo de recetas (JSON legible), qué pasa con los cambios que ya se hicieron directo en el mod con el editor de daño (ofrecer moverlos al parche) y cómo se manejan los textos `.ucs` en el parche (carpeta `Locale` propia).
+
+### Mejoras a herramientas existentes
+
+| # | Mejora | Complejidad | Qué es |
+|---|---|---|---|
+| M1 | Edición masiva | Media | En el editor de daño (y después en otras estadísticas): filtros por raza, tipo de unidad, nombre o valor, por ejemplo "todas las armas pesadas de los Tiránidos" o "todo lo que tenga *bolter* en el nombre", con un solo cambio y vista previa conjunta. Usa B3 y se guarda como receta (B2) |
+| M2 | Diccionario de RGD que aprende | Baja-media | Sacar nombres de campos de los `.lua`, de `ebpextensions`/`sbpextensions` y de otros mods instalados, y mostrar cuántos hashes siguen sin nombre |
+| M3 | Visor 3D completo | Media | Color de equipo (`.wtp`), texturas `.rtx` y miniaturas de los modelos en el explorador de archivos |
+
+### Herramientas nuevas
+
+| # | Herramienta | Complejidad | Qué es |
+|---|---|---|---|
+| 12 | Asistente de traducción | Media | Crear la carpeta del idioma activo cuando el mod no la trae (el caso de 3rd Generation en español), marcar qué textos faltan traducir y conservar las traducciones cuando el mod se actualiza, emparejando por ID y por el texto original. Las traducciones van en el mod de parches (B1). Se apoya en el gestor de `.ucs` (7) |
+| 13 | Comparar versiones de un mod | Media | Dos versiones del mismo mod (por ejemplo 3rd Generation 3.2.4 y 3.2.5): qué unidades, armas, valores y textos cambiaron. Sirve para actualizar traducciones y recetas, y para saber qué rompió una actualización. Usa B3 para mostrar diferencias por unidad y no solo por archivo |
+| 14 | Historial de errores ligado a cambios | Baja-media | Como los logs se guardan con fecha (intérprete, herramienta 3) y las transacciones y recetas también, avisar cosas como "este error apareció después de que cambiaste el arma X", con enlace para deshacer ese cambio |
+
 ## Etapas
 
 1. **Cimientos:** `.ucs`, SGA (lectura), chunky, RGD + diccionario, indexador. Además la búsqueda (5), que casi sale gratis con el indexador.
 2. **Balance:** editor de daño (1) y visor de herencia (4).
 3. **Texturas:** revisor de rutas (2a) y visor 3D (2b).
-4. **Errores:** intérprete de errores (3) y lanzador de pruebas (abrir Dark Crusade con el mod en modo `-dev`, sin videos, y pasar el log al intérprete al cerrar el juego).
-5. **Estructura y publicación:** gestor de `.ucs` (7), detector de conflictos (10), empaquetador (8) con escritura de SGA y árbol tecnológico (9).
-6. **Clonado y trasplante:** motor común del clonado (6) y del trasplante entre mods (11), en el orden de fases (a), (b) y (c). Depende del gestor de `.ucs` y del árbol tecnológico de la etapa 5.
+4. **Base nueva:** modelo de unidad (B3), mod de parches (B1), recetas (B2) y caché del índice (B4). El editor de daño se adapta a las tres primeras.
+5. **Errores:** intérprete de errores (3), lanzador de pruebas (abrir Dark Crusade con el mod de parches en modo `-dev`, sin videos, y pasar el log al intérprete al cerrar el juego) e historial ligado a cambios (14).
+6. **Mejoras de herramientas:** edición masiva (M1), diccionario que aprende (M2) y visor 3D completo (M3).
+7. **Textos y versiones:** gestor de `.ucs` (7), asistente de traducción (12) y comparación de versiones (13).
+8. **Estructura y publicación:** detector de conflictos (10), empaquetador (8) con escritura de SGA y árbol tecnológico (9).
+9. **Clonado y trasplante:** motor común del clonado (6) y del trasplante entre mods (11), en el orden de fases (a), (b) y (c). Depende del gestor de `.ucs`, del árbol tecnológico y del modelo de unidad.
 
 Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
@@ -72,9 +104,19 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Visor 3D (2b) hecho (2026-11-29):** el botón «Ver en 3D» de «Archivos» abre el modelo con sus texturas, en OpenGL de función fija con PyOpenGL. Se rota arrastrando y se acerca con la rueda. Cada pieza se puede ocultar, y las piezas sin textura se ven con cuadros magenta y un aviso de qué `.rsh` falta. La pestaña «UV» muestra la textura de la pieza elegida con sus triángulos encima. Lee las texturas incrustadas en el `.whm` y las `.rsh` del índice (DXT1, DXT3, DXT5 y sin comprimir). Sin animaciones. Pendiente: color de equipo (`.wtp`) y texturas `.rtx`.
 
-### Próxima sesión: etapa 4 (intérprete de errores y lanzador)
+### Próxima sesión: etapa 4 (base nueva)
 
-Punto de partida para cuando el usuario diga "continúa con la etapa 4":
+Antes de seguir con el intérprete, se rehace la base porque cambia cómo se escriben todas las herramientas:
+
+1. **Modelo de unidad (B3):** extraer de `damage` el recorrido squad → miembros → hardpoints → armas a una pieza común, con costo, vida, moral, habilidades, requisitos, nombre del `.ucs` y modelo. El editor de daño pasa a usarla. Tests con 3rd Generation (los 607 sbps deben cargarse sin error).
+2. **Mod de parches (B1):** crear y abrir el mod de parches de un mod, con su `.module`; el indexador lo trata como un mod más de la cadena. Las transacciones escriben ahí. Comprobar en el juego que el parche gana sobre el original (de paso, cerrar `resolver.PRIORITY_VERIFIED`).
+3. **Recetas (B2):** formato, registro de cada cambio del editor de daño como receta, y "volver a aplicar recetas" con aviso cuando el valor original cambió.
+4. **Caché (B4):** índice en disco con invalidación por fecha y tamaño, y vigilante de carpetas en la interfaz.
+5. Ofrecer mover al parche los cambios que ya se hicieron directo en el mod.
+
+### Etapa 5 (intérprete de errores y lanzador)
+
+Punto de partida para cuando llegue la etapa 5:
 
 1. **Lector de `warnings.log`** (`dawn_tool/logs/`): está en la raíz del juego y **se sobrescribe en cada ejecución**, así que hay que copiarlo con fecha a `%LOCALAPPDATA%\DawnTool\logs` antes de analizarlo.
    - Formato: `HH:MM:SS.cc`, tres espacios y el mensaje; la categoría va con ` -- ` o ` - `.
@@ -91,6 +133,8 @@ Punto de partida para cuando el usuario diga "continúa con la etapa 4":
 3. **Interfaz:** pestaña «Errores» que carga el último log (o uno elegido), agrupa por regla, muestra causa y acción, y con doble clic abre el archivo implicado en «Archivos».
 4. **Lanzador:** abrir `darkcrusade.exe -modname <mod> -dev -nomovies` con `subprocess`; al cerrar el juego, copiar y analizar el log. Opcional: apoyo de la API de Claude para errores que las reglas no cubran.
 5. Probar con el `warnings.log` real del usuario (6520 líneas), sin subirlo al repositorio: usar `DAWN_GAME_DIR`.
+
+6. **Historial ligado a cambios (14):** relacionar cada log guardado con las transacciones y recetas aplicadas antes de esa ejecución.
 
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
@@ -116,3 +160,4 @@ Los agentes entran recién cuando las interfaces están definidas. Sin una espec
 - 2026-11-29: la caché del índice (`index/cache.py`) queda para después. Armar el índice completo de 3rd Generation tarda 7,7 s y usa 54 MB. Se agrega cuando la interfaz lo necesite (por ejemplo, para abrir al instante). La carpeta `Engine` todavía no se indexa: no es un `.module` y no se sabe cómo la monta el juego **[verificar]**.
 - 2026-11-28: mod de ejemplo para pruebas: Dawn of War: 3rd Generation (`DOW3G_Data_DC.module`, que requiere `DOW3G_Assets.module`). Es un mod grande, así que sirve como prueba de carga y de casos raros.
 - 2026-11-30: se agrega el trasplante entre mods (11). El clonado (6) pasa a ser su caso simple y ambos comparten motor en una etapa 6 propia.
+- 2026-11-30: se aprueban las mejoras B1 a B4, M1 a M3 y las herramientas 12 a 14. Las etapas se reordenan: primero la base nueva (etapa 4) y después el intérprete (etapa 5). El indicador continuo del estado del mod se descartó.

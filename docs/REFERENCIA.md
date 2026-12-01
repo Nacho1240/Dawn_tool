@@ -17,7 +17,7 @@ Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of 
 **Instalación**
 - Ejecutable `darkcrusade.exe` (en minúsculas). Carpetas `W40k`, `DXP2`, `Engine`, `Logfiles` y `Profiles`; módulos `W40k.module` y `DXP2.module` en la raíz.
 - Los SGA del juego están en `DXP2\` (`DXP2Data.sga`, `DXP2Data-Whm-High.sga`, `DXP2Data-SharedTextures-Full.sga`, `DXP2Data-Sound-*.sga`, `DXP2Data-Music.sga`) y en `W40k\`. El más grande pesa unos 780 MB. **No copiarlos: leerlos en su lugar.**
-- `Logfiles` está vacío y no hay `warnings.log` en la raíz. El juego todavía no se ha ejecutado con el mod. Antes de la etapa del intérprete, el usuario tiene que jugar una partida y ver dónde aparece el log.
+- `Logfiles` está vacío. El `warnings.log` aparece en la raíz del juego (ver más abajo, "warnings.log real").
 
 **`.module` reales**
 - `DllName = WXPMod` en todos (Dark Crusade clásico; en DE es distinto).
@@ -68,6 +68,19 @@ Revisado directamente en `C:\Program Files (x86)\Steam\steamapps\common\Dawn of 
 - Error de la IA del mod: `info is null:false bad ability name: chaos_forced_labor`. La IA pide una habilidad con ese nombre. Hay que comprobar si existe en `attrib\abilities` y qué `.ai` la nombra.
 - Tiempos útiles para detectar cuelgues: `GAME -- Preloading all models...` tardó unos 19 s e `Initializing SCAR (Post SIM)` unos 50 s con este mod.
 - El encabezado muestra `OS NT 6.2, 2048MB Physical Memory` aunque el equipo tiene 16 GB (`GAME -- Available memory: 16307MB RAM`). La primera línea no sirve para diagnosticar memoria.
+
+**Segundo `warnings.log` real (2026-11-30, 736 líneas, con la traducción del usuario en `DOW3G_Assets\Locale\Spanish`):**
+- Ya no aparecen los 6365 `does not fit in a valid key range`: con los `.ucs` en el idioma activo, los textos se cargan. **Confirma la causa del primer log.**
+- **Qué significan los dos mensajes de LOCALIZER [confirmado cruzando con los `.ucs`]:**
+  - `does not exist!`: el ID cae dentro del rango (del menor al mayor) de algún `.ucs` cargado, pero ese archivo no lo trae. Hubo 175 IDs: 170 en el rango de `DOW3G.ucs` y 5 en el de `DXP2.ucs` o `Engine.ucs` del juego (por ejemplo `585400`, que usan armas de los Eldar Oscuros). Ninguno existe en ningún `.ucs` instalado.
+  - `does not fit in a valid key range!`: ningún `.ucs` cargado tiene un rango que cubra el ID (`19004687` y `19004871` quedan entre `DOW3G.ucs`, que llega a 19.003.304, y `Maps.ucs`, que empieza en 22.000.000).
+- **`LOCALIZER -- Failed to load file A due to overlapping range with B` [confirmado]:** el juego no carga un `.ucs` si su rango de IDs (mínimo–máximo) se cruza con el de otro ya cargado, **aunque no repitan ningún ID**. `ZombieApocalypse.ucs` (16.600.000–16.600.030) está dentro del rango de `DOW3G.ucs` y no se carga; en la traducción del usuario `DOW3G.ucs` ya trae sus 31 textos, así que no se pierde nada. `W40k\Locale\spanish\W40k.ucs` del juego tampoco se carga porque el mod trae su propia copia con el mismo rango: **la copia del mod se carga primero y reemplaza a la del juego**. Estas líneas salen antes de `MOD -- Initializing Mod`, con la misma hora.
+- Consecuencia: un texto nuevo no se puede poner en un `.ucs` aparte si su ID cae en el rango de otro archivo. Hay que agregarlo al archivo que cubre ese rango, o ampliar un rango sin cruzarlo con los demás.
+- `SIM -- Failed to load blueprint for data:attrib\ebps\environment\jungle\jungle_tree\dead_tree.rgd!` al cargar el mapa `6p_autumn_forest`: el `.rgd` no existe en el mod ni en el juego. La línea siguiente, con la misma hora, es `RENDER ANIM -- Art/EBPs/: Unable to open file!` (el modelo de la entidad que faltó, con nombre vacío).
+- 54 errores `Error: D3DERR_INVALIDCALL` en **varias líneas** (las de continuación no llevan hora: `Desc:`, `Code:`, `Call: [m_pStdTexture->LockRect( mip_level, &lockRect, &rect, flags )]`), todos justo al empezar `GAME -- Preloading all models...`. La causa exacta no está comprobada **[verificar]**: la hipótesis es una textura que la tarjeta no acepta (tamaño o formato) o un archivo dañado.
+- El log termina en `GAME -- Precaching Events...` sin `Application closed without errors`: el juego se colgó o se cerró a la fuerza en esa fase **[verificar con el usuario]**.
+- Fases lentas con este mod: `Initializing Team Colour Systems` 19 s, `Preloading all models` 34 s e `Initializing SCAR (Post SIM)` 38 s.
+- Otras categorías vistas: `RENDER ANIM` (con espacio), `SIM`, `Lobby - ...` y `Skirmish - ...` (con un solo guion), y la línea `SetOwnVersionAndDataChecksums ...` sin categoría.
 
 **RGD** (comprobado con `weapon\chaos_bolter.rgd`). **Esto corrige la sección 5:**
 - Empieza con `Relic Chunky\r\n\x1a\0` y sigue con los campos de versión del chunky. Luego hay un chunk `DATAAEGD` de **versión 1** con descriptor vacío, CRC32 y largo de datos.
@@ -159,6 +172,9 @@ Líneas observadas en logs reales del Dawn of War original y sus expansiones:
 | `MOD -- Initializing Mod <nombre>, <versión>` | Qué mod cargó el juego | Comparar con el mod esperado. Si es `dxp2`, se abrió el juego sin el mod | [confirmado] |
 | `MOD -- Warning: Failed to load archive '<ruta>'` | Un `ArchiveFile` del `.module` no existe o no se pudo abrir | Revisar la ruta en el `.module` y que el `.sga` exista | [confirmado] |
 | `GAME -- Failed to load '<archivo>'` | Falta un archivo que el juego necesita | Buscar el archivo en el mod y en los mods requeridos; sugerir nombres parecidos | [confirmado] |
+| `SIM -- Failed to load blueprint for data:attrib\...rgd!` | Falta el `.rgd` de una entidad (en el log real, un objeto del mapa) | Ver si existe el `.lua` sin compilar o un nombre parecido | [confirmado] |
+| `LOCALIZER -- Failed to load file A due to overlapping range with B` | El rango de IDs de A se cruza con el de B y A no se carga | Ver si B ya trae los textos de A; si no, renumerar o juntar | [confirmado] |
+| `Error: D3DERR_INVALIDCALL` + líneas `Desc:`/`Code:`/`Call:` | Falla una llamada de Direct3D (en el log real, `LockRect` de una textura) | Revisar texturas; la causa exacta falta comprobarla | [verificar] |
 | `DivXMovie -- ERROR 1005 ...` / `Could not decode frame ...` | Fallo de los videos de introducción. Suele ser ruido | Recomendar `-nomovies`; no contarlo como error del mod | [confirmado] |
 | `SCAR ERROR Callstack:` seguido de líneas `Lua <archivo> Ln <n> (<función>)` | Error de script con pila de llamadas | Mostrar archivo y línea de cada nivel; abrir el archivo en esa línea | [confirmado en Soulstorm] |
 | `Could not execute rule: <regla>` | Una regla de SCAR falló al ejecutarse | Relacionarla con la pila anterior | [confirmado en Soulstorm] |

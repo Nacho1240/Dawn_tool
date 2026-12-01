@@ -104,9 +104,17 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Visor 3D (2b) hecho (2026-11-29):** el botón «Ver en 3D» de «Archivos» abre el modelo con sus texturas, en OpenGL de función fija con PyOpenGL. Se rota arrastrando y se acerca con la rueda. Cada pieza se puede ocultar, y las piezas sin textura se ven con cuadros magenta y un aviso de qué `.rsh` falta. La pestaña «UV» muestra la textura de la pieza elegida con sus triángulos encima. Lee las texturas incrustadas en el `.whm` y las `.rsh` del índice (DXT1, DXT3, DXT5 y sin comprimir). Sin animaciones. Pendiente: color de equipo (`.wtp`) y texturas `.rtx`.
 
+**Etapa 5 (errores), adelantada el 2026-11-30:** el intérprete y el lanzador se hicieron antes de que se reordenaran las etapas, así que la etapa 5 ya está casi completa aunque la 4 no.
+- `dawn_tool/logs/`: `parser` (líneas, categorías, continuaciones sin hora, bloques por mod, cierre normal), `store` (copia con fecha en `%LOCALAPPDATA%\DawnTool\logs`, sin duplicar), `refs` (quién usa cada `$ID` en una sola pasada: 2 s para los 6623 RGD de 3rd Generation), `rules` (las reglas) y `launcher`.
+- Reglas, cada una con causa y acción, cruzando el log con el índice y con los `.ucs` de todos los idiomas: cierre normal o no (con las últimas 10 líneas y la fase en que se cortó), mod cargado, carpetas y `.sga` que faltan (separa el ruido normal), `ArchiveFile` vacíos, `.ucs` con rangos que se cruzan (dice si se pierden textos), textos que faltan en la traducción, que ningún `.ucs` define (con el archivo que los usa y en qué `.ucs` agregarlos) o que caen en el rango de un `.ucs` del juego, blueprints y archivos que faltan (con nombres parecidos y el mapa que los pidió), errores de Direct3D, errores de SCAR con su pila, `bad ability name` de la IA, fases de carga lentas y "sin regla" para lo que parece un error y no se reconoce.
+- Pestaña «Errores» (funciona aun sin abrir el mod): elegir un log guardado, traer el último del juego o abrir otro; árbol por problema con su detalle; doble clic en una fila azul abre el archivo en «Archivos». Botón «Lanzar Dark Crusade con el mod» (`-modname <mod> -dev -nomovies`): guarda antes el log anterior, espera a que se cierre el juego (también si Steam lo relanza en otro proceso) y analiza el log nuevo.
+- Consola: `dawn-tool errores [LOG] [--ruido] [--sin-mod]` y `dawn-tool lanzar`.
+- Probado con el `warnings.log` real del 2026-11-30 (736 líneas): 2,4 s con el índice.
+- **Sin comprobar:** la regla de `bad ability name` (el error no salió en el log nuevo; la causa que da, que ninguna unidad tiene la habilidad, es una hipótesis) y la de SCAR (formato tomado de Soulstorm y Company of Heroes). Tampoco se probó el lanzador abriendo el juego de verdad.
+
 ### Próxima sesión: etapa 4 (base nueva)
 
-Antes de seguir con el intérprete, se rehace la base porque cambia cómo se escriben todas las herramientas:
+Antes de seguir, se rehace la base porque cambia cómo se escriben todas las herramientas:
 
 1. **Modelo de unidad (B3):** extraer de `damage` el recorrido squad → miembros → hardpoints → armas a una pieza común, con costo, vida, moral, habilidades, requisitos, nombre del `.ucs` y modelo. El editor de daño pasa a usarla. Tests con 3rd Generation (los 607 sbps deben cargarse sin error).
 2. **Mod de parches (B1):** crear y abrir el mod de parches de un mod, con su `.module`; el indexador lo trata como un mod más de la cadena. Las transacciones escriben ahí. Comprobar en el juego que el parche gana sobre el original (de paso, cerrar `resolver.PRIORITY_VERIFIED`).
@@ -114,31 +122,17 @@ Antes de seguir con el intérprete, se rehace la base porque cambia cómo se esc
 4. **Caché (B4):** índice en disco con invalidación por fecha y tamaño, y vigilante de carpetas en la interfaz.
 5. Ofrecer mover al parche los cambios que ya se hicieron directo en el mod.
 
-### Etapa 5 (intérprete de errores y lanzador)
+### Etapa 5 (lo que falta)
 
-Punto de partida para cuando llegue la etapa 5:
+1. **Lanzador con el mod de parches:** cuando exista B1, el lanzador abre el mod de parches en vez del original. Probarlo con el juego real y anotar en `docs/REFERENCIA.md` si `-dev` cambia el log.
+2. **Historial ligado a cambios (14):** relacionar cada log guardado (`logs/store`) con las transacciones y recetas aplicadas antes de esa ejecución.
+3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
 
-1. **Lector de `warnings.log`** (`dawn_tool/logs/`): está en la raíz del juego y **se sobrescribe en cada ejecución**, así que hay que copiarlo con fecha a `%LOCALAPPDATA%\DawnTool\logs` antes de analizarlo.
-   - Formato: `HH:MM:SS.cc`, tres espacios y el mensaje; la categoría va con ` -- ` o ` - `.
-   - Hay que separar el log por bloques `MOD -- Initializing Mod` / `Shutting down Mod`.
-   - Formato, categorías y ruido normal: `docs/REFERENCIA.md`, sección 0, "warnings.log real", y sección 4.
-2. **Reglas, cada una con causa y acción, cruzando el log con el índice:**
-   - `LOCALIZER ... does not fit in a valid key range`: el idioma no coincide. Cruzar los IDs con los `.ucs` y `index/resolver` (`locale_dirs`).
-   - `... does not exist!`: IDs que ningún `.ucs` define; buscar quién los usa con `search`.
-   - `Failed to load archive` / `Failed to open folder`: separar el ruido conocido de los problemas reales, con `resolver.sources`.
-   - `GAME -- Failed to load '<archivo>'`: usar `Index.similar` para nombres parecidos.
-   - Error de la IA `bad ability name: chaos_forced_labor`: la habilidad **sí existe** (`attrib/abilities/chaos_forced_labor.rgd`), y la piden `ai/races/chaos_marine_race/tactics/slavetactic.ai` (mod) y `ai/tactics/chaosmarines/slavetactic.ai` (DXP2). Investigar la causa real: quizá la raza o el squad que la usa no la tiene.
-   - SCAR: `SCAR ERROR`, `Callstack`, `Lua <archivo> Ln <n>`.
-   - Tiempos sospechosos (cuelgues) y la última línea (cierre normal o no).
-3. **Interfaz:** pestaña «Errores» que carga el último log (o uno elegido), agrupa por regla, muestra causa y acción, y con doble clic abre el archivo implicado en «Archivos».
-4. **Lanzador:** abrir `darkcrusade.exe -modname <mod> -dev -nomovies` con `subprocess`; al cerrar el juego, copiar y analizar el log. Opcional: apoyo de la API de Claude para errores que las reglas no cubran.
-5. Probar con el `warnings.log` real del usuario (6520 líneas), sin subirlo al repositorio: usar `DAWN_GAME_DIR`.
-
-6. **Historial ligado a cambios (14):** relacionar cada log guardado con las transacciones y recetas aplicadas antes de esa ejecución.
+Para la etapa 7: el gestor de `.ucs` (7) puede agregar los textos que el intérprete marca como faltantes; `logs/rules._ampliable` ya calcula qué `.ucs` puede crecer hasta un ID sin cruzarse con otro rango.
 
 Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
-- Escritura de SGA (etapa 5), caché del índice y la carpeta `Engine`.
+- Escritura de SGA (etapa 8) y la carpeta `Engine`.
 - Una revisión de "archivos dañados" (hay 7 en 3rd Generation, ver `docs/REFERENCIA.md`).
 - El ejecutable con PyInstaller: `gui/app.py` ya llama a `multiprocessing.freeze_support()`.
 

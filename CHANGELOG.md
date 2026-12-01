@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.2.0 — 2026-11-30
+
+### Etapa 5: errores (adelantada; la etapa 4, base nueva, sigue pendiente)
+- **Intérprete de `warnings.log` (herramienta 3):** agrupa los mensajes del log, dice la causa y qué hacer, y revisa el mod para confirmarlo:
+  - Si el juego se cerró normalmente y, si no, en qué fase se cortó y cuáles fueron las últimas líneas.
+  - Textos que faltan: si existen en otro idioma (le faltan a la traducción), qué archivo usa cada ID y a qué `.ucs` hay que agregarlo sin que su rango choque con otro.
+  - `.ucs` que el juego no carga porque su rango de IDs se cruza con el de otro, y si por eso se pierden textos.
+  - Blueprints y archivos que faltan, con nombres parecidos y el mapa que los pidió; `.sga` y carpetas que faltan, separados del ruido normal; `ArchiveFile` vacíos.
+  - Errores de Direct3D, de SCAR (con su pila) y de habilidades de la IA, y fases de carga lentas.
+  - Lo que parece un error y ninguna regla reconoce se muestra aparte, nunca se descarta.
+- **Copias de los logs:** cada `warnings.log` se guarda con fecha en `%LOCALAPPDATA%\DawnTool\logs` antes de analizarlo, porque el juego lo sobrescribe.
+- **Lanzador de pruebas:** abre Dark Crusade con el mod (`-dev -nomovies`), espera a que se cierre y analiza el log nuevo.
+- Pestaña «Errores» en la interfaz, y comandos `dawn-tool errores` y `dawn-tool lanzar`.
+
 ## 0.1.0 — 2026-11-29
 
 Primera versión usable. Probada en Windows con Dark Crusade de Steam y el mod Dawn of War: 3rd Generation (92.804 archivos, unos 12 GB).

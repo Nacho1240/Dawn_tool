@@ -456,3 +456,28 @@ def test_dialogo_conflictos(app, tmp_path, monkeypatch):
     assert raiz.text(0).startswith("RGD con campos en conflicto (1)")
     assert raiz.child(0).child(0).text(1) == "conflicto"
     win.close()
+
+
+def test_dialogo_empaquetar(app, tmp_path, monkeypatch):
+    import test_pack
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_pack.MOD})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+
+    from dawn_tool.gui.main_window import MainWindow
+    from dawn_tool.gui.pack_dialog import PackDialog
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    dlg = PackDialog(win)
+    assert dlg.cmb.currentData() == "MiMod" and "2 archivos van al SGA" in dlg.txt.toPlainText()
+    dlg.chk_red.setChecked(True)
+    assert "1 archivos van al SGA" in dlg.txt.toPlainText()
+    dlg.txt_out.setText(str(tmp_path / "out"))
+    dlg._empaquetar()
+    _esperar(app, lambda: (tmp_path / "out" / "MiMod.module").is_file())
+    _fin_tareas(app)
+    assert (tmp_path / "out" / "MiMod" / "MiModData.sga").is_file()
+    win.close()

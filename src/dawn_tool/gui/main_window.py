@@ -304,6 +304,10 @@ class MainWindow(QMainWindow):
         self.btn_conf.setToolTip("Qué archivos y campos cambian este mod y otro instalado, y cuáles chocan")
         self.btn_conf.clicked.connect(self._conflictos)
         fila.addWidget(self.btn_conf)
+        self.btn_pack = QPushButton("Empaquetar para publicar…")
+        self.btn_pack.setToolTip("Valida el .module y arma, en otra carpeta, una copia del mod con un SGA")
+        self.btn_pack.clicked.connect(self._empaquetar)
+        fila.addWidget(self.btn_pack)
         v.addLayout(fila)
         self.lst_problemas = QListWidget()
         self.lst_problemas.setWordWrap(True)
@@ -323,6 +327,14 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.dictionary_dialog import DictionaryDialog
         self._dlg_dic = DictionaryDialog(self)
         self._dlg_dic.show()
+
+    def _empaquetar(self) -> None:
+        if not self.index:
+            QMessageBox.information(self, "Dawn Tool", "Abre un mod primero.")
+            return
+        from dawn_tool.gui.pack_dialog import PackDialog
+        self._dlg_pack = PackDialog(self)
+        self._dlg_pack.show()
 
     def _conflictos(self) -> None:
         if not self.index:

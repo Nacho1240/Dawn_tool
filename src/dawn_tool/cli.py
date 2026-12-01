@@ -277,6 +277,26 @@ def _cmd_comparar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_empaquetar(args: argparse.Namespace) -> int:
+    from dawn_tool.pack import packager as pk
+
+    _r, idx = _abrir_indice(args)
+    pp = pk.plan_pack(idx, args.modulo, skip_redundant=args.sin_copias)
+    print(f"{len(pp.files)} archivos al SGA {pp.mod_folder}\\{pp.archive_name}.sga; {len(pp.junk)} de desarrollo "
+          f"fuera; {len(pp.redundant)} idénticos al juego base"
+          + (" (fuera)." if args.sin_copias else " (incluidos; --sin-copias los deja fuera)."))
+    for i in pp.issues:
+        print(f"[{i.severity}] {i.text}")
+    if args.revisar or pp.errors:
+        idx.close()
+        return 1 if pp.errors else 0
+    res = pk.pack(idx, pp, Path(args.salida), progress=None)
+    print(f"Listo en {res['carpeta']}: {res['archivos']} archivos, SGA de {res['tamano_sga'] / 1e6:.1f} MB, "
+          f"{res['textos']} textos ({res['segundos']} s).")
+    idx.close()
+    return 0
+
+
 def _cmd_conflictos(args: argparse.Namespace) -> int:
     from dawn_tool.diff import conflicts as c
     from dawn_tool.index.dictionary import build_dictionary
@@ -338,6 +358,14 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--sin-mod", action="store_true", help="no abrir el mod (más rápido, menos detalle)")
     e.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
     e.set_defaults(func=_cmd_errores)
+
+    em = sub.add_parser("empaquetar", help="validar el .module y armar en otra carpeta el mod con un SGA")
+    em.add_argument("modulo", help="módulo a empaquetar (el .module sin extensión)")
+    em.add_argument("salida", help="carpeta de salida (fuera de la carpeta del juego)")
+    em.add_argument("--sin-copias", action="store_true", help="dejar fuera los archivos idénticos al juego base")
+    em.add_argument("--revisar", action="store_true", help="solo revisar, sin escribir")
+    em.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    em.set_defaults(func=_cmd_empaquetar)
 
     cf = sub.add_parser("conflictos", help="archivos y campos que chocan entre el mod y otro instalado")
     cf.add_argument("otro", help="nombre del otro mod (el .module sin extensión)")

@@ -163,7 +163,7 @@ Pendiente para etapas siguientes:
 - Escritura de SGA (etapa 8) y la carpeta `Engine`.
 - Si el juego no aguanta tantos módulos en la cadena (parche → mod → assets → DXP2 → W40k), anotarlo.
 - ~~Una revisión de "archivos dañados"~~ **Hecha (2026-12-01):** `check/damaged.py`, botón «Archivos dañados…» en «Resumen» y `dawn-tool danados [--eliminar]`. Con 3rd Generation: los 7 conocidos, `art/events/dowxp_taubaseshield.events` (no es chunky) y 25 `.fda` vacíos (0 bytes) del Reaver Titan y otros. Los sueltos se pueden eliminar con respaldo y deshacer (lo único que escribe fuera del mod de parches, a pedido del usuario).
-- El ejecutable con PyInstaller: `gui/app.py` ya llama a `multiprocessing.freeze_support()`.
+- Ejecutable con PyInstaller **hecho (2026-12-01)**: `packaging/dawn_tool.spec` (modo carpeta, `DawnTool.exe` + `dawn-tool.exe`, 165 MB, sin los módulos de Qt que no se usan). Probado: la consola revisa el mod y busca; la interfaz abre. Sin probar dentro del ejecutable: el visor 3D (OpenGL).
 
 ## Uso de agentes
 

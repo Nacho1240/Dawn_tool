@@ -31,6 +31,7 @@ from dawn_tool.safety.transaction import ChangePlan
 CHUNKY_EXTS = (".whm", ".whe", ".rsh", ".wtp", ".rtx", ".rgd", ".events", ".fda", ".sgb", ".sgm")
 MAGIC = b"Relic Chunky"
 DESCRIPCION = "Eliminar archivos dañados"
+_KIND = "danado-2"   # subir el número si cambia chunky_error: la caché guarda su resultado
 Progress = Callable[[str, int, int], None]
 
 
@@ -73,7 +74,7 @@ def scan(index: Index, cache: DerivedCache | None = None, progress: Progress | N
             continue
         vivos.add(cache.key(e))
         try:
-            err = cache.get("danado", e, chunky_error)
+            err = cache.get(_KIND, e, chunky_error)
         except Exception as ex:   # no se pudo ni leer
             err = f"no se pudo leer: {type(ex).__name__}: {ex}"
         if err:
@@ -84,7 +85,7 @@ def scan(index: Index, cache: DerivedCache | None = None, progress: Progress | N
                                else None))
         if progress and (n % 500 == 0 or n == len(paths)):
             progress("revisando archivos", n, len(paths))
-    cache.prune("danado", vivos)
+    cache.prune(_KIND, vivos)
     cache.save()
     return out
 

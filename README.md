@@ -2,7 +2,7 @@
 
 Herramienta con interfaz para hacer mods de **Warhammer 40,000: Dawn of War – Dark Crusade**: editar el daño de las unidades, revisar texturas con un visor 3D, interpretar los errores del log, clonar unidades, gestionar los textos `.ucs`, empaquetar el mod y más.
 
-En desarrollo. Ya están las etapas 1 a 4, casi toda la 5 y la 6: mod de parches con recetas, edición masiva, diccionario que aprende, color de equipo, búsqueda en todo el mod, editor de daño, visor de herencia, revisor de texturas, visor 3D, intérprete de `warnings.log` y lanzador de pruebas. Los detalles están en [`CHANGELOG.md`](CHANGELOG.md) y el plan en [`docs/PLAN.md`](docs/PLAN.md).
+Están hechas las 9 etapas del plan: mod de parches con recetas, editor de daño y edición masiva, visor de herencia (también de los `.lua`), revisor de texturas y visor 3D, intérprete de `warnings.log` con lanzador de pruebas e historial, gestor de textos, asistente de traducción, comparación de versiones, detector de conflictos, empaquetador con SGA, árbol tecnológico con editor (requisitos y exclusiones), clonado y trasplante entre mods, y revisión de archivos dañados. Los detalles están en [`CHANGELOG.md`](CHANGELOG.md) y el plan en [`docs/PLAN.md`](docs/PLAN.md).
 
 Este repositorio no incluye archivos del juego. Para usar la herramienta necesitas tener Dark Crusade instalado.
 
@@ -31,6 +31,15 @@ Uso:
 ```
 
 La configuración se guarda en `%APPDATA%\DawnTool\config.toml`, y la caché, los respaldos y las copias de `warnings.log` en `%LOCALAPPDATA%\DawnTool`, fuera del repositorio. Las variables de entorno `DAWN_GAME_DIR` y `DAWN_MOD` tienen prioridad sobre el archivo.
+
+## Ejecutable portable
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pyinstaller
+.\.venv\Scripts\pyinstaller.exe packaging\dawn_tool.spec --noconfirm
+```
+
+Deja en `dist\DawnTool\` la interfaz (`DawnTool.exe`) y la consola (`dawn-tool.exe`), que comparten las bibliotecas (unos 165 MB). La carpeta se copia o se comprime tal cual; no hace falta Python.
 
 Los tests marcados `real` leen archivos del juego instalado y solo corren si `DAWN_GAME_DIR` está definida. El resto usa archivos sintéticos (`tests/synth.py`).
 

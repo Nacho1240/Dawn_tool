@@ -140,9 +140,13 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Empaquetador (8) hecho (2026-12-01), `formats/sga_writer.py`, `pack/packager.py`, botón «Empaquetar para publicar…» de «Resumen» y `dawn-tool empaquetar MÓDULO SALIDA`:** el escritor de SGA v2 rehace `W40kData.sga` con el mismo índice que el del juego (MD5 de cabecera y de archivo válidas, 5526 archivos en 9 s). El empaquetador valida el `.module` (topes de los campos, nombre, requeridos, carpetas), deja fuera los archivos de desarrollo y marca los idénticos al juego base (opcional dejarlos fuera). Escribe solo en una carpeta fuera del juego: `<Mod>.module` (con `ArchiveFile.1 = <ModFolder>Data`, sin la `DataFolder` empaquetada), `<ModFolder>/<ModFolder>Data.sga` y `Locale` suelto. Las `DataFolder` con variables quedan sueltas y se avisa. `recetas.json` y `traducciones.json` del parche no van al paquete (no son del juego). **Falta comprobar en el juego que lea un SGA de Dawn Tool.**
 
+**Prueba del paquete en el juego (2026-12-01):** botón «Probar el paquete en el juego…» del diálogo de empaquetado. Instala el paquete como un módulo aparte `DTprueba_<mod>` (con sus datos solo en el SGA y `UIName` «SGA …»), con respaldo; abre el juego con él, analiza el log y lo desinstala al cerrar. El mod y su parche no se tocan.
+
+**Árbol tecnológico (9), visor hecho (2026-12-01), `tech/tree.py`, pestaña «Árbol» y `dawn-tool arbol [RAZA]`:** nodos de edificios, squads, investigaciones y addons, con lo que produce cada edificio, los requisitos de cada cosa (tipo, destinos, condiciones) y los miembros de cada squad. `reachable(raza)` calcula por punto fijo qué se puede conseguir en una partida (desde lo de inicio y los edificios de la carpeta de la raza) y, para lo demás, la causa: no se puede conseguir (error), lo crea una habilidad o un script, investigación o addon sin usar, o versión de campaña (por el nombre: `_sp`, `_advance_sp`, `_stronghold`…). Con 3rd Generation: 1423 nodos en 22 s; 19 avisos reales en todo el mod, entre ellos dos requisitos de otra raza (ver REFERENCIA). Falta el **editor** del árbol (la otra mitad de la herramienta 9).
+
 ### Próxima sesión: etapa 8
 
-1. Etapa 8: árbol tecnológico (9). Antes, pedir al usuario que pruebe en el juego un paquete del parche (ver la respuesta del 2026-12-01).
+1. Preguntar al usuario el resultado de «Probar el paquete en el juego» y anotarlo (REFERENCIA, SGA). Después: editor del árbol tecnológico (9) o pasar a la etapa 9 (clonado y trasplante), según prefiera.
 2. Hecho (2026-12-01): la edición masiva también tiene el modo «respecto al original» (por defecto) y fijar un valor reemplaza las recetas anteriores del campo; `patch.recipes.original_source` da la versión original (también de las copias).
 3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
 

@@ -277,6 +277,33 @@ def _cmd_comparar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_arbol(args: argparse.Namespace) -> int:
+    from dawn_tool.attrib.squads import load_texts
+    from dawn_tool.tech import tree as T
+
+    _r, idx = _abrir_indice(args)
+    tr = T.build(idx, load_texts(idx.resolved))
+    razas = [args.raza] if args.raza else sorted(tr.races)
+    errores = 0
+    for race in razas:
+        if race not in tr.races:
+            print(f"No hay raza «{race}». Razas: {', '.join(sorted(tr.races))}")
+            return 1
+        ok, malos = tr.reachable(race)
+        malas = [m for m in malos if m.category == T.ERROR]
+        errores += len(malas)
+        otras = len(malos) - len(malas)
+        print(f"\n{race}: {len(ok)} se pueden conseguir, {len(malas)} no, {otras} de campaña, invocadas o sin usar")
+        for m in malas:
+            print(f"    {tr.label(m.path)}: {m.reason}")
+        if args.todo:
+            for m in malos:
+                if m.category != T.ERROR:
+                    print(f"    [{m.category}] {tr.label(m.path)}: {m.reason}")
+    idx.close()
+    return 1 if errores else 0
+
+
 def _cmd_empaquetar(args: argparse.Namespace) -> int:
     from dawn_tool.pack import packager as pk
 
@@ -358,6 +385,12 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--sin-mod", action="store_true", help="no abrir el mod (más rápido, menos detalle)")
     e.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
     e.set_defaults(func=_cmd_errores)
+
+    ar = sub.add_parser("arbol", help="árbol tecnológico: qué no se puede conseguir en cada raza y por qué")
+    ar.add_argument("raza", nargs="?", help="solo esta raza (la carpeta: chaos, eldar…)")
+    ar.add_argument("--todo", action="store_true", help="mostrar también lo de campaña y lo invocado")
+    ar.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    ar.set_defaults(func=_cmd_arbol)
 
     em = sub.add_parser("empaquetar", help="validar el .module y armar en otra carpeta el mod con un SGA")
     em.add_argument("modulo", help="módulo a empaquetar (el .module sin extensión)")

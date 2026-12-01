@@ -518,3 +518,31 @@ def test_probar_paquete_en_el_juego(app, tmp_path, monkeypatch):
     assert "El juego cargó DTprueba_MiMod" in mensajes[0] and "se desinstaló" in mensajes[0]
     assert not (g / "DTprueba_MiMod.module").exists() and not (g / "DTprueba_MiMod").exists()
     win.close()
+
+
+def test_arbol_tecnologico(app, tmp_path, monkeypatch):
+    import test_tech
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_tech.MOD})
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    tab = win.tab_arbol
+    tab._calcular()
+    _esperar(app, lambda: tab.tree is not None)
+    _fin_tareas(app)
+    assert tab.cmb.currentData() == "orden"
+    primero = tab.arbol.topLevelItem(0)
+    assert primero.text(0).endswith("(inicio)") and primero.childCount() == 3
+    errores = tab.problemas.topLevelItem(0)
+    assert errores.text(0) == "No se pueden conseguir (2)"
+    tab.problemas.setCurrentItem(errores.child(0))
+    assert "Requisitos" in tab.txt.toPlainText() or "no se puede conseguir" in tab.txt.toPlainText()
+    tab.txt_filtro.setText("cuartel")
+    visibles = [tab.arbol.topLevelItem(i).text(0) for i in range(tab.arbol.topLevelItemCount())
+                if not tab.arbol.topLevelItem(i).isHidden()]
+    assert visibles == ["orden_cuartel"]
+    win.close()

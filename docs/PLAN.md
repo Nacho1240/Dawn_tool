@@ -22,11 +22,26 @@ Se construyen una vez y los usan todas las herramientas.
 | 3 | Intérprete de errores | Media | Lee `warnings.log` y da causa + acción recomendada, revisando el mod (archivo que no existe, archivo parecido con otra mayúscula, herencia rota, error de SCAR/Lua con su línea). Apoyo opcional de la API de Claude para errores que las reglas no cubran |
 | 4 | Visor de herencia | Media | De qué nivel sale cada valor del attrib y qué archivos heredan de uno |
 | 5 | Búsqueda en todo el mod | Baja-media | Responder cosas como "¿qué unidades usan esta arma?" o "¿dónde aparece este valor?", buscando también dentro de los RGD |
-| 6 | Asistente de clonado | Alta | Crea una unidad nueva desde otra: ebps, sbps, armas, textos `.ucs`, iconos, menú de construcción y requisitos. Vista previa y opción de deshacer obligatorias |
+| 6 | Asistente de clonado | Alta | Crea una unidad nueva desde otra: ebps, sbps, armas, textos `.ucs`, iconos, menú de construcción y requisitos. Vista previa y opción de deshacer obligatorias Es el caso simple del trasplante (11): origen y destino son el mismo mod |
 | 7 | Gestor de `.ucs` | Baja-media | Edición en tabla, IDs libres automáticos, duplicados, textos sin usar o que faltan |
 | 8 | Empaquetador | Media | Validar el `.module`, detectar archivos sin usar y generar el `.sga` |
 | 9 | Árbol tecnológico | Visor: media. Editor: alta | Diagrama de investigaciones, requisitos y desbloqueos. Detectar unidades imposibles de construir. Primero el visor, después la edición |
 | 10 | Detector de conflictos | Baja-media | Archivos que se pisan entre mods (fácil) y diferencias campo por campo (media) |
+| 11 | Trasplante entre mods | Alta | Copiar unidades o edificios de un mod a otro con todo su árbol. Se hace en tres fases (ver abajo). Comparte el motor con el clonado (6) |
+
+### Trasplante entre mods (11)
+
+Eliges una unidad (sbps o ebps) o un edificio en un mod de origen y un mod de destino.
+
+1. **Árbol de dependencias:** a partir del sbps o ebps, seguir todas las referencias: armas, habilidades, investigaciones y addons que la desbloquean o mejoran, modificadores, tipos de armadura, modelo (`.whm`/`.whe`), texturas (externas `.rsh`/`.rtx`/`.wtp` o incrustadas en el `.whm`), `.events`, efectos, sonidos, iconos y textos `.ucs`. En un edificio se suman sus addons y lo que produce. Cada tipo de archivo necesita su extractor de referencias (textos en RGD, nombres de chunk en `.whm`, rutas en los `.lua` de eventos, etc.).
+2. **Comparación con el destino**, archivo por archivo: ya existe igual (no se copia), no existe (se copia), existe distinto (conflicto) o viene del juego base (no hace falta).
+3. **Conflictos:** copia renombrada con prefijo (por ejemplo, del nombre del mod de origen) y actualización de todas las referencias del árbol. Los IDs `.ucs` que choquen se renumeran a un rango libre del destino. Si un archivo hereda (`$REF`/`Inherit`) de algo que solo existe en el origen, se trae también.
+4. **Integración:** agregar la unidad al edificio que la produce en el destino, igual que el clonado.
+5. **Seguridad:** vista previa completa y transacción con deshacer.
+
+Límites a avisar en el informe: los `.scar` y la IA (`.ai`) nombran unidades por texto, así que no siempre se pueden rastrear. Las mecánicas propias del mod de origen (recursos especiales, habilidades con lógica en SCAR) pueden quedar incompletas. Recordar dar crédito al autor del mod de origen.
+
+**Fases:** (a) solo análisis: el árbol con lo que falta, lo que choca y lo que ya está (complejidad media, útil por sí solo); (b) copia con renombrado y renumeración; (c) integración al menú de construcción.
 
 Lo más riesgoso: el diccionario de RGD, el asistente de clonado y el editor del árbol tecnológico.
 Lo que más rinde por esfuerzo: la búsqueda, el gestor de `.ucs`, el revisor de rutas y el detector de conflictos.
@@ -37,7 +52,8 @@ Lo que más rinde por esfuerzo: la búsqueda, el gestor de `.ucs`, el revisor de
 2. **Balance:** editor de daño (1) y visor de herencia (4).
 3. **Texturas:** revisor de rutas (2a) y visor 3D (2b).
 4. **Errores:** intérprete de errores (3) y lanzador de pruebas (abrir Dark Crusade con el mod en modo `-dev`, sin videos, y pasar el log al intérprete al cerrar el juego).
-5. **Estructura y publicación:** gestor de `.ucs` (7), detector de conflictos (10), empaquetador (8) con escritura de SGA, asistente de clonado (6) y árbol tecnológico (9).
+5. **Estructura y publicación:** gestor de `.ucs` (7), detector de conflictos (10), empaquetador (8) con escritura de SGA y árbol tecnológico (9).
+6. **Clonado y trasplante:** motor común del clonado (6) y del trasplante entre mods (11), en el orden de fases (a), (b) y (c). Depende del gestor de `.ucs` y del árbol tecnológico de la etapa 5.
 
 Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
@@ -99,3 +115,4 @@ Los agentes entran recién cuando las interfaces están definidas. Sin una espec
 - 2026-11-28: las bibliotecas de MAK-Relic-Tool no se usan en tiempo de ejecución. SGA las descomprime enteras a memoria (1,1 GB solo `DXP2Data.sga`), la escritura de chunky está rota y UCS pierde espacios y CRLF. SGA, chunky y UCS van en código propio; `relic-tool-sga-v2` y `relic-tool-chunky` quedan como dependencias opcionales de desarrollo para comparar resultados en tests locales (detalle en `docs/REFERENCIA.md`, sección 7).
 - 2026-11-29: la caché del índice (`index/cache.py`) queda para después. Armar el índice completo de 3rd Generation tarda 7,7 s y usa 54 MB. Se agrega cuando la interfaz lo necesite (por ejemplo, para abrir al instante). La carpeta `Engine` todavía no se indexa: no es un `.module` y no se sabe cómo la monta el juego **[verificar]**.
 - 2026-11-28: mod de ejemplo para pruebas: Dawn of War: 3rd Generation (`DOW3G_Data_DC.module`, que requiere `DOW3G_Assets.module`). Es un mod grande, así que sirve como prueba de carga y de casos raros.
+- 2026-11-30: se agrega el trasplante entre mods (11). El clonado (6) pasa a ser su caso simple y ambos comparten motor en una etapa 6 propia.

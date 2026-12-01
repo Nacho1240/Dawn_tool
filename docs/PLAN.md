@@ -153,7 +153,7 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 ### Próxima sesión: etapa 9
 
 1. Preguntar si probó en el juego un cambio del editor del árbol y un trasplante o un clon aplicado con `--aplicar`.
-2. Falta la interfaz del clonado y el trasplante (pestaña o diálogo: elegir unidad y origen, ver el análisis, prefijo, textos, edificio, vista previa y aplicar).
+2. **Interfaz hecha (2026-12-01):** pestaña «Clonar y trasplantar» (`gui/transplant_tab.py`): modo traer de otro mod o clonar en este; mod de origen y sus squads (con filtro); «Analizar qué necesita» muestra los archivos por estado y tipo, los textos, los requisitos que faltan en el destino y las referencias rotas; opciones (prefijo, usar los textos del destino; nombre de archivo, nombre en el juego y copiar entidades) y edificio que la produce; vista previa, aplicar y deshacer desde «Parche». Falta probar en el juego un trasplante y un clon.
 3. Etapa 9: motor común del clonado (6) y del trasplante (11), en el orden de fases (a) análisis, (b) copia con renombrado y renumeración, (c) integración al menú de construcción. Se apoya en `tech/edit.py` (`add_production`), `texts/catalog.py` (IDs libres y `plan_texts`) y el modelo de unidad.
 Nota: la edición masiva también tiene el modo «respecto al original» (por defecto) y fijar un valor reemplaza las recetas anteriores del campo; `patch.recipes.original_source` da la versión original (también de las copias).
 3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.

@@ -79,6 +79,9 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.tech_tab import TechTab
         self.tab_arbol = TechTab(self)
         self.tabs.addTab(self.tab_arbol, "Árbol")
+        from dawn_tool.gui.transplant_tab import TransplantTab
+        self.tab_tras = TransplantTab(self)
+        self.tabs.addTab(self.tab_tras, "Clonar y trasplantar")
         from dawn_tool.gui.errors_tab import ErrorsTab
         self.tab_err = ErrorsTab(self)
         self.tabs.addTab(self.tab_err, "Errores")
@@ -195,6 +198,7 @@ class MainWindow(QMainWindow):
         self.tab_txt.cargar()
         self.tab_trad.cargar()
         self.tab_arbol.cargar()
+        self.tab_tras.cargar()
         self._minis.clear()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()

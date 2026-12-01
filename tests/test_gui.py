@@ -599,3 +599,54 @@ def test_editar_arbol_tecnologico(app, tmp_path, monkeypatch):
     errores = tab.problemas.topLevelItem(0)
     assert errores.text(0) == "No se pueden conseguir (0)"     # el templo y el héroe ya se consiguen
     win.close()
+
+
+def _elegir(lista, texto):
+    for i in range(lista.count()):
+        if lista.item(i).text().startswith(texto):
+            lista.setCurrentRow(i)
+            return
+    raise AssertionError(texto)
+
+
+def test_trasplantar_y_clonar(app, tmp_path, monkeypatch):
+    import test_transplant as tt
+    from dawn_tool.gui import patch_tab
+    g = tt._con_parche(tmp_path, "Destino")
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "Destino")
+    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    tab = win.tab_tras
+    assert tab.cmb_origen.findData("Origen") >= 0
+    tab.cmb_origen.setCurrentIndex(tab.cmb_origen.findData("Origen"))
+    tab._cargar_origen()
+    _esperar(app, lambda: tab.src is not None)
+    _fin_tareas(app)
+    assert tab.txt_prefijo.text() == "origen"
+    _elegir(tab.lista, "orden/orden_squad_x")
+    tab._analizar()
+    _esperar(app, lambda: tab.analysis is not None)
+    _fin_tareas(app)
+    assert "1 chocan" in tab.lbl.text()
+    assert tab.arbol.topLevelItem(0).text(0).startswith("Chocan")
+    tab.cmb_edificio.setCurrentIndex(tab.cmb_edificio.findData(tt.CUARTEL))
+    tab._preparar()
+    _esperar(app, lambda: win.index is not None and "attrib/weapon/origen_orden_rifle.rgd" in win.index)
+    _fin_tareas(app)
+    assert tt.SQUAD in win.index
+    # clonar el squad traído
+    tab.rb_clon.setChecked(True)
+    tab._cargar_origen()
+    _elegir(tab.lista, "orden/orden_squad_x")
+    assert tab.txt_nuevo.text() == "orden_squad_x_copia"
+    tab.txt_visible.setText("Copia de X")
+    tab._preparar()
+    _esperar(app, lambda: win.index is not None and "attrib/sbps/races/orden/orden_squad_x_copia.rgd" in win.index)
+    _fin_tareas(app)
+    assert "attrib/ebps/races/orden/troops/orden_x_copia.rgd" in win.index
+    win.close()

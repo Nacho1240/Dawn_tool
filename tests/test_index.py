@@ -160,3 +160,17 @@ def test_real_dow3g(game_dir):
     labels = {si.source.label for si in idx.sources if si.count}
     assert "DXP2 › DXP2Data-Sound-Speech.sga" in labels  # %LOCALE% = Locale\spanish
     idx.close()
+
+
+def test_carpeta_engine_al_final(tmp_path):
+    from dawn_tool.index.indexer import Index
+    g = synth.make_game(tmp_path / "juego")
+    (g / "Engine").mkdir()
+    (g / "Engine" / "Engine.sga").write_bytes(synth.make_sga({"art/ui/cursor.tga": b"motor",
+                                                              "attrib/weapon/bolter.rgd": b"motor"}))
+    r = resolve(g, "DXP2")
+    assert [(s.module, s.key) for s in r.sources][-1] == ("Engine", "motor (Engine)")
+    idx = Index.build(r)
+    assert idx.read("art/ui/cursor.tga") == b"motor"
+    assert idx.winner("attrib/weapon/bolter.rgd").source.module == "DXP2"   # el motor nunca pisa
+    idx.close()

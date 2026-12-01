@@ -242,6 +242,19 @@ def resolve(game_dir: Path | str, mod_name: str, *, overrides: dict[str, str] | 
         ucs = tuple(sorted(p.name for p in loc.glob("*.ucs"))) if loc.is_dir() else ()
         locale_dirs.append(LocaleDir(m.name, loc, loc.is_dir(), ucs))
 
+    # El motor (carpeta Engine): interfaz base, cursores, fuentes y algunos modelos y sonidos (1366 archivos en
+    # Engine.sga). El juego la monta siempre (el log dice «Failed to map folder 'Engine\Locale\spanish\Data'» antes
+    # de cargar ningún mod). Va al final, con la prioridad más baja, así que no puede pisar nada; el orden entre
+    # EngineExt.sga y Engine.sga no está comprobado **[verificar]**.
+    engine = _find_child_ci(game_dir, "Engine")
+    if engine.is_dir():
+        loc = _find_child_ci(engine / "Locale", locale) / "Data"
+        for kind, key, path in (("folder", "Locale", loc), ("folder", "Data", _find_child_ci(engine, "Data")),
+                                ("sga", "EngineExt", engine / "EngineExt.sga"), ("sga", "Engine", engine / "Engine.sga")):
+            exists = path.is_dir() if kind == "folder" else path.is_file()
+            if exists:
+                sources.append(SourceSpec("Engine", kind, f"motor ({key})", key, path, True))
+
     issues.extend(_locale_issues(base_dir=game_dir, locale=locale, modules=modules, locale_dirs=locale_dirs))
     return ResolvedMod(mod_name, game_dir, modules, sources, locale, variables, notes, locale_dirs, issues)
 

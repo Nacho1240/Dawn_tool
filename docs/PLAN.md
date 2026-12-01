@@ -160,7 +160,7 @@ Nota: la edición masiva también tiene el modo «respecto al original» (por de
 
 Pendiente para etapas siguientes:
 - ~~Orden entre `DataFolder` y `ArchiveFile`~~: comprobado en el juego (2026-11-29, `resolver.PRIORITY_VERIFIED`).
-- Escritura de SGA (etapa 8) y la carpeta `Engine`.
+- ~~Escritura de SGA~~ (etapa 8, comprobada en el juego) y la carpeta `Engine` **hecha (2026-12-01)**: el resolver agrega al final `Engine\Locale\<idioma>\Data`, `Engine\Data`, `EngineExt.sga` y `Engine.sga` (interfaz base, 1366 archivos), con la prioridad más baja; el orden entre los dos SGA del motor queda **[verificar]**.
 - ~~Cadena larga de módulos~~: el juego la aguanta (partida de 12 minutos con parche → mod → assets → DXP2 → W40k, 2026-12-01).
 - ~~Una revisión de "archivos dañados"~~ **Hecha (2026-12-01):** `check/damaged.py`, botón «Archivos dañados…» en «Resumen» y `dawn-tool danados [--eliminar]`. Con 3rd Generation: los 7 conocidos, `art/events/dowxp_taubaseshield.events` (no es chunky) y 25 `.fda` vacíos (0 bytes) del Reaver Titan y otros. Los sueltos se pueden eliminar con respaldo y deshacer (lo único que escribe fuera del mod de parches, a pedido del usuario).
 - Ejecutable con PyInstaller **hecho (2026-12-01)**: `packaging/dawn_tool.spec` (modo carpeta, `DawnTool.exe` + `dawn-tool.exe`, 165 MB, sin los módulos de Qt que no se usan). Probado: la consola revisa el mod y busca; la interfaz abre. Sin probar dentro del ejecutable: el visor 3D (OpenGL).

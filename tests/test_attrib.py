@@ -150,6 +150,57 @@ def test_subir_dano_aplicar_y_deshacer(pidx, tmp_path):
     assert RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas == []  # deshacer quita la receta
 
 
+def test_dano_respecto_al_original_se_puede_bajar(pidx, tmp_path):
+    from dawn_tool.attrib.damage import original_damage
+    g = pidx.resolved.game_dir
+    resp = tmp_path / "resp"
+    espada = "attrib/weapon/espada.rgd"
+    # el caso del usuario: +200 %, +10 % y +20 % acumulados sobre el valor actual
+    i = pidx
+    for pct in (200, 10, 20):
+        plan_damage(i, [espada], pct).plan.apply(backup_root=resp)
+        i = _reabrir(i)
+    assert weapon_damage(i, espada)["min_damage"] == pytest.approx(158.4)
+    assert original_damage(i, espada) == {"min_damage": 40.0, "max_damage": 60.0, "morale_damage": 4.0}
+    assert len(RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas) == 3
+
+    # bajar a +50 % respecto al original, sin deshacer nada
+    dp = plan_damage(i, [espada], 50, from_original=True)
+    assert [(r.field, r.after) for r in dp.rows] == [("min_damage", 60.0), ("max_damage", 90.0)]
+    assert dp.rows[0].before == pytest.approx(158.4)
+    dp.plan.apply(backup_root=resp)
+    i = _reabrir(i)
+    assert weapon_damage(i, espada)["max_damage"] == 90.0
+    [receta] = RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas   # reemplazó a las tres
+    assert {(o.op, o.valor, o.antes) for o in receta.operaciones} == {("multiplicar", 1.5, 40.0),
+                                                                      ("multiplicar", 1.5, 60.0)}
+    patch = PatchMod.for_index(i)
+    rp = plan_reapply(i, patch, RecipeBook.load(patch.recipes_path))
+    assert not rp.skipped and [p for p in rp.plan.preview() if p.kind != ChangeKind.UNCHANGED] == []
+
+    # 0 % respecto al original: vuelve al original y el arma sale del parche
+    dp = plan_damage(i, [espada], 0, from_original=True)
+    assert [(p.rel, p.kind) for p in dp.plan.preview()] == [("Data/attrib/weapon/espada.rgd", ChangeKind.DELETE),
+                                                            ("recetas.json", ChangeKind.MODIFY)]
+    dp.plan.apply(backup_root=resp)
+    i = _reabrir(i)
+    assert i.winner(espada).source.module == "MiMod"
+    assert RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas == []
+
+
+def test_dano_respecto_al_original_en_una_copia(pidx, tmp_path):
+    from dawn_tool.attrib.damage import original_damage
+    resp = tmp_path / "resp"
+    plan_damage(pidx, ["attrib/weapon/bolter.rgd"], 100, unit="attrib/ebps/marine.rgd",
+                duplicate_shared=True).plan.apply(backup_root=resp)
+    i = _reabrir(pidx)
+    copia = "attrib/weapon/bolter_marine.rgd"
+    assert original_damage(i, copia) == original_damage(i, "attrib/weapon/bolter.rgd")
+    base = original_damage(i, copia)["min_damage"]
+    dp = plan_damage(i, [copia], 10, from_original=True)
+    assert dp.rows[0].after == round(base * 1.1, 3)
+
+
 def test_arma_del_juego_base_se_escribe_en_el_parche(pidx, tmp_path):
     dp = plan_damage(pidx, ["attrib/weapon/plasma.rgd"], -10, fields=("min_damage", "max_damage", "morale_damage"))
     prev = dp.plan.preview()

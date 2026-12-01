@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QSortFilterProxyModel, QStringListModel, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
-    QMessageBox, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
+    QMessageBox, QPushButton, QRadioButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from dawn_tool.attrib.compare import MISSING, compare_versions
-from dawn_tool.attrib.damage import DamagePlan, plan_damage, unit_weapons, weapon_damage
+from dawn_tool.attrib.damage import DamagePlan, original_damage, plan_damage, unit_weapons, weapon_damage
 from dawn_tool.attrib.squads import Squad, load_texts
 from dawn_tool.attrib.unit import UnitModel
 from dawn_tool.index.cache import DerivedCache
@@ -77,8 +77,9 @@ class DamageTab(QWidget):
         self.lbl = QLabel("Elige una unidad. Se muestran todas sus armas: todos los hardpoints y las mejoras.")
         self.lbl.setWordWrap(True)
         dv.addWidget(self.lbl)
-        self.tbl = QTableWidget(0, 8)
-        self.tbl.setHorizontalHeaderLabels(["Cambiar", "Hardpoint", "Ranura", "Arma", "Mín.", "Máx.", "Moral", "La usan"])
+        self.tbl = QTableWidget(0, 9)
+        self.tbl.setHorizontalHeaderLabels(["Cambiar", "Hardpoint", "Ranura", "Arma", "Mín.", "Máx.", "Moral",
+                                            "Respecto al original", "La usan"])
         self.tbl.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.tbl.verticalHeader().hide()
         dv.addWidget(self.tbl, 2)
@@ -90,6 +91,17 @@ class DamageTab(QWidget):
         self.pct.setSuffix(" %")
         self.pct.setValue(10)
         h.addWidget(self.pct)
+        self.rb_original = QRadioButton("respecto al original")
+        self.rb_original.setToolTip("El porcentaje se calcula sobre el valor del mod original y reemplaza los cambios "
+                                    "anteriores de esos campos: +50 % deja el arma en original × 1,5; 0 % la devuelve "
+                                    "al original")
+        self.rb_actual = QRadioButton("sobre el valor actual")
+        self.rb_actual.setToolTip("El porcentaje se suma a los cambios que ya tiene el arma")
+        self.rb_original.setChecked(True)
+        grupo = QButtonGroup(self)
+        for rb in (self.rb_original, self.rb_actual):
+            grupo.addButton(rb)
+            h.addWidget(rb)
         self.chk_min = QCheckBox("Mínimo")
         self.chk_max = QCheckBox("Máximo")
         self.chk_moral = QCheckBox("Daño a la moral")
@@ -212,14 +224,22 @@ class DamageTab(QWidget):
                 except Exception:
                     dano = {}
             n = len(self.users.get(s.path, [])) if self.users is not None else None
+            vs = ""
+            if s.exists:
+                try:
+                    vs = _vs_original(dano, original_damage(idx, s.path))
+                except Exception:
+                    vs = "?"
             vals = [s.hardpoint, s.slot, s.path if s.exists else f"{s.ref}  (no existe)",
-                    dano.get("min_damage"), dano.get("max_damage"), dano.get("morale_damage"),
+                    dano.get("min_damage"), dano.get("max_damage"), dano.get("morale_damage"), vs,
                     "…" if n is None else (f"{n} unidades" if n != 1 else "solo esta")]
             for col, v in enumerate(vals, 1):
                 it = _ro(v)
                 if not s.exists:
                     it.setForeground(QColor("#c62828"))
-                elif col == 7 and n and n > 1:
+                elif col == 7 and vs not in ("", "igual", "?"):
+                    it.setForeground(QColor("#1565c0"))
+                elif col == 8 and n and n > 1:
                     it.setForeground(QColor("#ef6c00"))
                 t.setItem(row, col, it)
         t.resizeColumnsToContents()
@@ -246,7 +266,8 @@ class DamageTab(QWidget):
             return
         try:
             self.dp = plan_damage(self.win.index, armas, self.pct.value(), fields=self._campos(),
-                                  unit=self.unit, duplicate_shared=self.chk_dup.isChecked(), users=self.users)
+                                  unit=self.unit, duplicate_shared=self.chk_dup.isChecked(), users=self.users,
+                                  from_original=self.rb_original.isChecked())
             prev = self.dp.plan.preview()
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
@@ -305,6 +326,23 @@ class DamageTab(QWidget):
                 return
             t.undo(force=True)
         self.win.recargar(seleccionar=self.unit)
+
+
+def _vs_original(actual: dict[str, float], original: dict[str, float] | None) -> str:
+    """'+254 %', 'mín. +10 %, máx. +20 %', 'igual' o '' si no hay original."""
+    if not original:
+        return "copia nueva" if original is None else ""
+    partes = {}
+    for f, etiqueta in (("min_damage", "mín."), ("max_damage", "máx."), ("morale_damage", "moral")):
+        o, a = original.get(f), actual.get(f)
+        if isinstance(o, float) and isinstance(a, float):
+            partes[etiqueta] = 0.0 if o == a else ((a / o - 1) * 100 if o else float("inf"))
+    if not partes or all(abs(v) < 0.05 for v in partes.values()):
+        return "igual"
+    valores = {round(v, 1) for k, v in partes.items() if k != "moral"} or {round(v, 1) for v in partes.values()}
+    if len(valores) == 1 and ("moral" not in partes or abs(partes["moral"]) < 0.05):
+        return f"{next(iter(valores)):+.4g} %"
+    return ", ".join(f"{k} {v:+.4g} %" for k, v in partes.items() if abs(v) >= 0.05)
 
 
 def _num(v: float | None) -> str:

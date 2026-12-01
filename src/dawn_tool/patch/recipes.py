@@ -113,6 +113,15 @@ class RecipeBook:
     def with_recipe(self, recipe: Recipe) -> "RecipeBook":
         return RecipeBook(self.mod, self.recetas + [recipe])
 
+    def without(self, drop) -> "RecipeBook":
+        """Copia sin las operaciones para las que `drop(op)` es verdadero; las recetas vacías se quitan."""
+        recetas = []
+        for r in self.recetas:
+            ops = [o for o in r.operaciones if not drop(o)]
+            if ops:
+                recetas.append(Recipe(r.id, r.fecha, r.descripcion, r.origen, ops))
+        return RecipeBook(self.mod, recetas)
+
     def operations(self) -> list[tuple[Recipe, Operation]]:
         return [(r, o) for r in self.recetas for o in r.operaciones]
 

@@ -114,7 +114,7 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
     assert "attrib/ebps/marine.rgd" in tab.model.stringList()
     tab._unidad("attrib/ebps/marine.rgd")
     assert tab.tbl.rowCount() == 3
-    assert tab.tbl.item(0, 7).text() == "2 unidades"          # el bólter lo comparte el sargento
+    assert tab.tbl.item(0, 8).text() == "2 unidades"          # el bólter lo comparte el sargento
     tab.tbl.item(0, 0).setCheckState(Qt.CheckState.Unchecked)  # solo plasma y espada
     tab.pct.setValue(50)
     tab._preview()
@@ -129,6 +129,8 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
     assert weapon_damage(i2, "attrib/weapon/espada.rgd")["min_damage"] == 60.0
     assert weapon_damage(i2, "attrib/weapon/plasma.rgd")["min_damage"] == 45.0
     i2.close()
+    fila = next(r for r in range(tab.tbl.rowCount()) if "espada" in tab.tbl.item(r, 3).text())
+    assert tab.tbl.item(fila, 7).text() == "+50 %"            # respecto al original
     tab._deshacer()
     _esperar(app, lambda: win.index is not None)
     _fin_tareas(app)

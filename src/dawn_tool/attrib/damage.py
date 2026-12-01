@@ -134,24 +134,66 @@ def _scale(v: float, pct: float) -> float:
     return round(v * (1 + pct / 100.0), 3)
 
 
+def campo_of(f: str) -> str:
+    """Ruta del campo como la guardan las recetas: 'area_effect/weapon_damage/armour_damage/max_damage'."""
+    return "/".join(_ARMOUR + (f,))
+
+
+def original_damage(index: Index, weapon_path: str, book=None) -> dict[str, float] | None:
+    """Daño del arma en el mod original (la versión que hay debajo del mod de parches).
+
+    Para una copia que solo existe en el parche (armas duplicadas), el de la
+    arma de la que se copió, según la receta `copiar`. None si no se sabe."""
+    from dawn_tool.patch.patchmod import PatchMod
+    from dawn_tool.patch.recipes import RecipeBook, original_entry
+
+    patch = PatchMod.for_index(index)
+    if patch is None:
+        return weapon_damage(index, weapon_path) if weapon_path in index else None
+    path = vpaths.normalize(weapon_path)
+    e = original_entry(index, path, patch.name)
+    if e is None:
+        if book is None:
+            book = RecipeBook.load(patch.recipes_path, patch.base)
+        src = next((vpaths.normalize(str(o.valor)) for _r, o in book.operations()
+                    if o.op == "copiar" and vpaths.normalize(o.archivo) == path), None)
+        e = original_entry(index, src, patch.name) if src else None
+        if e is None:
+            return None
+    a = _armour(RgdFile.parse(e.read(), source=e.original).root)
+    if a is None:
+        return {}
+    return {f: float(a[f]) for f in DAMAGE_FIELDS if isinstance(a.get(f), float)}
+
+
 def plan_damage(index: Index, weapons: list[str], pct: float, *, fields: tuple[str, ...] = DEFAULT_FIELDS,
                 unit: str | None = None, duplicate_shared: bool = False,
-                users: dict[str, list[str]] | None = None) -> DamagePlan:
+                users: dict[str, list[str]] | None = None, from_original: bool = False) -> DamagePlan:
     """Arma el plan para cambiar el daño de `weapons` en `pct` por ciento.
 
     Escribe en el mod de parches (hay que abrir el índice con él) y agrega la
     receta del cambio a recetas.json en la misma transacción.
+
+    Sin `from_original`, el porcentaje se aplica sobre el valor actual (se
+    acumula con los cambios anteriores). Con `from_original`, sobre el valor del
+    mod original: el resultado es original × (1 + pct/100) y las operaciones
+    anteriores de esos campos se quitan de las recetas, así que se puede subir o
+    bajar sin deshacer nada (0 % vuelve al original y, si el arma queda igual al
+    original, se borra del parche).
 
     Con `duplicate_shared` y una `unit`, las armas que usan otras unidades se
     copian a `attrib/weapon/<arma>_<unidad>.rgd` y la unidad pasa a usar la copia,
     para no cambiar a las demás.
     """
     from dawn_tool.patch.patchmod import PatchMod
-    from dawn_tool.patch.recipes import Operation, RecipeBook, new_recipe
+    from dawn_tool.patch.recipes import Operation, RecipeBook, new_recipe, original_entry
 
     patch = PatchMod.require(index)
-    desc = f"Daño {pct:+g} %: {', '.join(vpaths.name(w) for w in weapons)}"
+    modo = " sobre el original" if from_original else ""
+    desc = f"Daño {pct:+g} %{modo}: {', '.join(vpaths.name(w) for w in weapons)}"
     dp = DamagePlan(patch.plan(desc), target=patch.data)
+    book = RecipeBook.load(patch.recipes_path, patch.base)
+    reemplazados: set[tuple[str, str]] = set()   # (arma, campo) cuyas operaciones anteriores se quitan
     if users is None:
         users = weapon_users(index)
     unit_rgd: RgdFile | None = None
@@ -189,24 +231,46 @@ def plan_damage(index: Index, weapons: list[str], pct: float, *, fields: tuple[s
             dp.warnings.append(f"{vpaths.name(w)} también la usa{'n' if len(otros) > 1 else ''} {cuantas} "
                                f"(por ejemplo {', '.join(vpaths.name(u) for u in otros[:3])}); "
                                "el cambio les afecta a todas. Marca «duplicar» para cambiar solo esta unidad.")
+        base = original_damage(index, w, book) if from_original else None
+        if from_original and base is None:
+            dp.warnings.append(f"No se encontró la versión original de {vpaths.name(w)}; el porcentaje se aplica "
+                               "sobre el valor actual.")
         for f in fields:
             v = armour.get(f)
             if isinstance(v, float):
-                nuevo = _scale(v, pct)
+                desde = base[f] if base and isinstance(base.get(f), float) else v
+                nuevo = _scale(desde, pct)
                 armour[f] = nuevo
                 dp.rows.append(DamageRow(destino, f, v, nuevo))
-                dp.operations.append(Operation(destino, "multiplicar", "/".join(_ARMOUR + (f,)), factor, v, nuevo))
+                if base and isinstance(base.get(f), float):
+                    # Sustituye a los cambios anteriores del campo: una sola operación desde el original.
+                    reemplazados.add((vpaths.normalize(destino), campo_of(f)))
+                    if pct != 0:
+                        dp.operations.append(Operation(destino, "multiplicar", campo_of(f), factor, desde, nuevo))
+                else:
+                    dp.operations.append(Operation(destino, "multiplicar", campo_of(f), factor, v, nuevo))
         orig = entry.original if destino == w else destino
-        dp.plan.write(patch.data_rel(orig), rgd.to_bytes())
+        data = rgd.to_bytes()
+        abajo = original_entry(index, w, patch.name) if destino == w else None
+        en_parche = (patch.folder / patch.data_rel(orig)).is_file()
+        if abajo is not None and data == abajo.read():
+            # Volvió a ser igual al original: que se vea el original y no quede una copia en el parche.
+            if en_parche:
+                dp.plan.delete(patch.data_rel(orig))
+        else:
+            dp.plan.write(patch.data_rel(orig), data)
         escritos.add(destino)
 
     if unit_rgd is not None and unit:
         e = index.winner(unit)
         dp.plan.write(patch.data_rel(e.original), unit_rgd.to_bytes())
-    if dp.operations:
-        book = RecipeBook.load(patch.recipes_path, patch.base)
-        receta = new_recipe(desc, "editor de daño", dp.operations)
-        dp.plan.write(patch.recipes_path.name, book.with_recipe(receta).to_bytes())
+    if dp.operations or reemplazados:
+        if reemplazados:
+            book = book.without(lambda o: o.op in ("multiplicar", "fijar")
+                                and (vpaths.normalize(o.archivo), o.campo) in reemplazados)
+        if dp.operations:
+            book = book.with_recipe(new_recipe(desc, "editor de daño", dp.operations))
+        dp.plan.write(patch.recipes_path.name, book.to_bytes())
     return dp
 
 

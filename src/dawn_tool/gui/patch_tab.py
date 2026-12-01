@@ -67,7 +67,11 @@ class PatchTab(QWidget):
         self.btn_traer.setToolTip("Cambios aplicados antes de existir el parche (directo en el mod): se copian al "
                                   "parche con su receta y el mod vuelve a como estaba.")
         self.btn_traer.clicked.connect(self._traer)
-        for b in (self.btn_crear, self.btn_reaplicar, self.btn_traer):
+        self.btn_reparar = QPushButton("Reparar el .module del parche")
+        self.btn_reparar.setToolTip("Reescribe DawnTool_<mod>.module con el formato que el juego acepta")
+        self.btn_reparar.clicked.connect(self._reparar)
+        self.btn_reparar.setVisible(False)
+        for b in (self.btn_crear, self.btn_reaplicar, self.btn_traer, self.btn_reparar):
             h.addWidget(b)
         h.addStretch(1)
         v.addLayout(h)
@@ -98,6 +102,8 @@ class PatchTab(QWidget):
         self.btn_crear.setEnabled(idx is not None and patch is None)
         self.btn_reaplicar.setEnabled(patch is not None)
         self.btn_traer.setEnabled(patch is not None)
+        reparar = patch is not None and patch.needs_repair()
+        self.btn_reparar.setVisible(reparar)
         if idx is None:
             self.lbl.setText("Abre un mod.")
             return
@@ -115,7 +121,10 @@ class PatchTab(QWidget):
         n_arch = sum(1 for p in patch.data.rglob("*") if p.is_file()) if patch.data.is_dir() else 0
         self.lbl.setText(f"Mod de parches <b>{patch.name}</b> sobre <b>{patch.base}</b>: {n_arch} archivos cambiados "
                          f"en {patch.data}. {len(self.book.recetas)} recetas en {patch.recipes_path.name}. "
-                         "En el juego, elige este mod para jugar con los cambios.")
+                         "En el juego, elige este mod para jugar con los cambios."
+                         + ("<br><span style='color:#c62828'><b>El .module del parche es de una versión anterior "
+                            "que el juego no acepta</b> (lo carga como Dark Crusade sin mod). Usa «Reparar el "
+                            ".module del parche».</span>" if reparar else ""))
         self.tbl.setRowCount(len(self.book.recetas))
         for row, r in enumerate(reversed(self.book.recetas)):
             for col, v in enumerate([r.fecha.replace("T", " ")[:19], r.descripcion, r.origen, len(r.operaciones)]):
@@ -130,6 +139,21 @@ class PatchTab(QWidget):
         self.txt.setPlainText("\n".join(o.describe() for o in r.operaciones))
 
     # --------------------------------------------------------------- acciones
+
+    def _reparar(self) -> None:
+        patch = self._patch()
+        if patch is None:
+            return
+        try:
+            plan = patch.plan_repair()
+            lineas = [ln for p in plan.preview() for ln in (p.diff or f"{p.kind.value}: {p.rel}").splitlines()]
+        except Exception as e:
+            QMessageBox.critical(self, "Dawn Tool", str(e))
+            return
+        if confirmar(self, "Reparar el .module del parche",
+                     f"Se reescribe <b>{patch.name}.module</b> (con respaldo y deshacer). Los archivos del parche "
+                     "y las recetas no cambian.", lineas):
+            self.win.aplicar(plan)
 
     def _reaplicar(self) -> None:
         idx, patch = self.win.index, self._patch()

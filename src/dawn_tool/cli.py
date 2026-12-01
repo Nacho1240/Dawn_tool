@@ -193,7 +193,7 @@ def _imprimir_historial(diag, game, idx) -> None:
             motivo = "tocó " + ", ".join(s.files) if s.files else "mismo intervalo"
             print(f"    {s.tx.created}  {s.tx.description}  [{s.tx.status}; {motivo}]  id {s.tx.id}")
     if h.new and any(s.applied for p in h.new for s in p.suspects):
-        print("\nPara probar sin un cambio, deshazlo desde la pestaña «Errores» → «Historial» de la interfaz.")
+        print("\nPara probar sin un cambio, deshazlo desde la subpestaña «Historial» de «Errores», en la interfaz.")
 
 
 def _diagnosticar(args: argparse.Namespace, ruta: Path) -> int:
@@ -296,6 +296,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # La consola de Windows (cp1252) no tiene «→» ni otros caracteres: que no corte el programa.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     try:
         return args.func(args)
     except DawnToolError as e:

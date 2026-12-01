@@ -110,6 +110,10 @@ class PatchMod:
             "",
             "DataFolder.1 = Data",
             "",
+            # Sin ninguna línea ArchiveFile el juego rechaza el .module («Failed to read field from MOD
+            # definition file», probado el 2026-12-01). Vacía, como en 3rd Generation, funciona.
+            "ArchiveFile.1 = ",
+            "",
             f"RequiredMod.1 = {self.base}",
         ]
         # Los mismos requeridos que el original, explícitos como hacen los mods reales (3rd Generation).
@@ -128,6 +132,25 @@ class PatchMod:
         plan = ChangePlan(self.game_dir, f"Crear el mod de parches {self.name}")
         plan.write(f"{self.name}.module", self.module_text().encode("utf-8"))
         plan.write(f"{self.name}/{RECIPES_FILE}", RecipeBook(self.base).to_bytes())
+        return plan
+
+    def needs_repair(self) -> bool:
+        """¿El .module del parche no es el que genera esta versión de Dawn Tool?"""
+        p = find_module_file(self.game_dir, self.name)
+        if p is None:
+            return False
+        try:
+            return p.read_bytes() != self.module_text().encode("utf-8")
+        except (OSError, DawnToolError):
+            return False
+
+    def plan_repair(self) -> ChangePlan:
+        """Plan (con vista previa y deshacer) que reescribe el .module del parche con el formato actual."""
+        p = find_module_file(self.game_dir, self.name)
+        if p is None:
+            raise DawnToolError(f"No existe {self.name}.module.")
+        plan = ChangePlan(self.game_dir, f"Reparar {self.name}.module")
+        plan.write(p.name, self.module_text().encode("utf-8"))
         return plan
 
     def plan(self, description: str) -> ChangePlan:

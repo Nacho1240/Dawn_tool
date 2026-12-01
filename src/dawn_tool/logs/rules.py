@@ -200,6 +200,50 @@ def _r_tiempos(c: _Ctx) -> None:
 _MODINIT = re.compile(r"^Initializing Mod ")
 
 
+_BAD_MODULE = re.compile(r"^\(mod manager\) Failed to read field from MOD definition file '(.+?)'")
+_NO_MOD = re.compile(r"^Unable to load MOD '(.+?)' -- trying to use default MOD")
+
+
+def _r_mod_rechazado(c: _Ctx) -> None:
+    """El juego no pudo leer un .module (comprobado el 2026-12-01 con el parche sin ArchiveFile)."""
+    malos: dict[str, list[int]] = {}
+    for i, e in enumerate(c.log.entries):
+        m = _BAD_MODULE.match(e.message) if e.category == "MOD" else None
+        if m:
+            c.used.add(i)
+            malos.setdefault(m.group(1), []).append(e.line)
+    sin_cargar = []
+    for i, e in enumerate(c.log.entries):
+        m = _NO_MOD.match(e.message) if e.category == "GAME" else None
+        if m:
+            c.used.add(i)
+            sin_cargar.append((m.group(1), e.line))
+    for archivo, lines in malos.items():
+        nombre = archivo.removesuffix(".module")
+        no = [ln for n, ln in sin_cargar if n.lower() == nombre.lower()]
+        parche = nombre.lower().startswith("dawntool_")
+        cause = (f"El juego no pudo leer un campo de {archivo} y no cargó ese mod"
+                 + (": abrió Dark Crusade sin mod (dxp2). Si después elegiste otro mod en el menú, jugaste con ese, "
+                    "no con este." if no else "."))
+        if parche:
+            cause += (" Es el mod de parches de Dawn Tool: las versiones anteriores lo creaban sin ninguna línea "
+                      "ArchiveFile, y el juego lo rechaza. Ningún cambio del parche llegó al juego.")
+            action = ("En la pestaña «Parche», usa «Reparar el .module del parche» y vuelve a lanzar la prueba "
+                      "desde «Errores».")
+        else:
+            action = (f"Compara {archivo} con un .module que funcione (por ejemplo DXP2.module): revisa que tenga "
+                      "[global], UIName, DllName, ModFolder, DataFolder.1, ArchiveFile.1 (puede ir vacío) y "
+                      "RequiredMod.1, sin líneas raras.")
+        c.add(Finding("mod_rechazado", "error", f"El juego no aceptó {archivo}", cause, action,
+                      lines=lines + no, files=[]))
+    for nombre, ln in sin_cargar:
+        if not any(a.removesuffix(".module").lower() == nombre.lower() for a in malos):
+            c.add(Finding("mod_rechazado", "error", f"El juego no pudo cargar el mod {nombre}",
+                          f"El juego no cargó «{nombre}» y abrió Dark Crusade sin mod.",
+                          f"Revisa que exista {nombre}.module en la carpeta del juego y que el nombre de -modname "
+                          "sea el del archivo sin extensión.", lines=[ln]))
+
+
 def _r_mod(c: _Ctx) -> None:
     for i, e in enumerate(c.log.entries):
         if e.category == "MOD" and (_MODINIT.match(e.message) or e.message.startswith("Shutting down Mod")):
@@ -741,7 +785,7 @@ def _r_sin_regla(c: _Ctx) -> None:
                   details=[f"{n}×  {t}" for t, n in tipos.most_common(50)]))
 
 
-RULES = [_r_cierre, _r_mod, _r_carpetas, _r_ucs_superpuesto, _r_textos, _r_archivos, _r_d3d, _r_scar, _r_ia,
+RULES = [_r_cierre, _r_mod_rechazado, _r_mod, _r_carpetas, _r_ucs_superpuesto, _r_textos, _r_archivos, _r_d3d, _r_scar, _r_ia,
          _r_tiempos, _r_sin_regla]
 
 

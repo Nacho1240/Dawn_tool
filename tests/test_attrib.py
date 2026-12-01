@@ -245,6 +245,22 @@ def test_modulo_del_parche(idx):
     texto = PatchMod(idx.resolved.game_dir, "MiMod").module_text()
     assert "ModFolder = DawnTool_MiMod" in texto and "RequiredMod.1 = MiMod" in texto
     assert "RequiredMod.2 = DXP2" in texto and "DataFolder.1 = Data" in texto and "\r\n" in texto
+    # sin ninguna línea ArchiveFile el juego rechaza el .module (probado el 2026-12-01)
+    assert "\r\nArchiveFile.1 = \r\n" in texto
+
+
+def test_reparar_modulo_del_parche(idx, tmp_path):
+    g = idx.resolved.game_dir
+    patch = PatchMod(g, "MiMod")
+    patch.plan_create().apply(backup_root=tmp_path / "resp")
+    assert not patch.needs_repair()
+    viejo = patch.module_text().replace("ArchiveFile.1 = \r\n\r\n", "")
+    patch.module_path.write_bytes(viejo.encode("utf-8"))
+    assert patch.needs_repair()
+    tx = patch.plan_repair().apply(backup_root=tmp_path / "resp")
+    assert not patch.needs_repair() and "ArchiveFile.1" in patch.module_path.read_text(encoding="utf-8")
+    tx.undo()
+    assert patch.needs_repair()
 
 
 def test_squads_y_nombres(idx):

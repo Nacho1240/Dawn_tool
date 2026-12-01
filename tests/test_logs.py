@@ -330,3 +330,17 @@ def test_log_real(game_dir):
     con_hora = sum(1 for ln in actual.read_bytes().decode("latin-1").splitlines() if ln[:2].isdigit()
                    and ln[2:3] == ":")
     assert sum(1 for e in log.entries if e.stamp) == con_hora
+
+
+def test_modulo_rechazado_por_el_juego():
+    # líneas del log real del 2026-12-01 (el parche sin ArchiveFile)
+    log = WarningsLog.parse(_log(
+        "11:46:29.93   MOD -- (mod manager) Failed to read field from MOD definition file "
+        "'DawnTool_DOW3G_Data_DC.module'\n"
+        "11:46:29.93   GAME -- Unable to load MOD 'DawnTool_DOW3G_Data_DC' -- trying to use default MOD!\n"
+        "11:46:29.93   MOD -- Initializing Mod dxp2, 1.0\n"))
+    d = diagnose(log)
+    f = next(x for x in d.findings if x.rule == "mod_rechazado")
+    assert f.severity == "error" and "DawnTool_DOW3G_Data_DC.module" in f.title
+    assert "Reparar el .module" in f.action and len(f.lines) == 2
+    assert not any(x.rule == "sin_regla" for x in d.findings)

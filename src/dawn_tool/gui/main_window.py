@@ -64,6 +64,9 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.damage_tab import DamageTab
         self.tab_dano = DamageTab(self)
         self.tabs.addTab(self.tab_dano, "Daño")
+        from dawn_tool.gui.bulk_tab import BulkTab
+        self.tab_bulk = BulkTab(self)
+        self.tabs.addTab(self.tab_bulk, "Edición masiva")
         from dawn_tool.gui.textures_tab import TexturesTab
         self.tab_tex = TexturesTab(self)
         self.tabs.addTab(self.tab_tex, "Texturas")
@@ -179,6 +182,7 @@ class MainWindow(QMainWindow):
         self.tab_tex.cargar()
         self.tab_err.cargar()
         self.tab_patch.cargar()
+        self.tab_bulk.cargar()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()
         if self._seleccionar:

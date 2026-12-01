@@ -211,3 +211,40 @@ def test_parche_crear_y_recetas(app, tmp_path, monkeypatch):
     assert "×1.1" in tab.txt.toPlainText()
     assert len(RecipeBook.load(g / "DawnTool_MiMod" / "recetas.json").recetas) == 1
     win.close()
+
+
+def test_edicion_masiva(app, tmp_path, monkeypatch):
+    import test_bulk
+    from dawn_tool.attrib.damage import weapon_damage
+    from dawn_tool.index.indexer import Index
+    from dawn_tool.index.resolver import resolve
+    from dawn_tool.patch import PatchMod
+    from PySide6.QtWidgets import QMessageBox
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_bulk.MOD})
+    PatchMod(g, "MiMod").plan_create().apply()
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    tab = win.tab_bulk
+    tab.cmb_race.setCurrentIndex(tab.cmb_race.findData("tyranids"))
+    tab.cmb_stat.setCurrentIndex(tab.cmb_stat.findData("max_damage"))
+    tab._buscar()
+    _esperar(app, lambda: tab.tbl.rowCount() > 0)
+    assert tab.tbl.rowCount() == 4  # garra, escupidor, compartida y la que no usa nadie
+    tab.pct.setValue(100)
+    tab._preview()
+    assert len(tab.bp.rows) == 4 and tab.btn_apl.isEnabled()
+    tab._aplicar()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    assert weapon_damage(i2, "attrib/weapon/tyranids_garra.rgd")["max_damage"] == 60.0
+    i2.close()
+    win.close()

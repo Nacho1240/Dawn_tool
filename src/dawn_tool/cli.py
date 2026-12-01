@@ -6,6 +6,8 @@
     dawn-tool indexar                resuelve el mod, muestra sus orígenes y los problemas encontrados
     dawn-tool buscar TEXTO           busca en rutas, campos y valores de RGD y textos
     dawn-tool versiones RUTA         todas las versiones de un archivo y cuál gana
+    dawn-tool errores [LOG]          interpreta warnings.log (el último, o el indicado) con causa y acción
+    dawn-tool lanzar                 abre el juego con el mod (-dev -nomovies) y al cerrarlo analiza el log
 """
 
 from __future__ import annotations
@@ -135,6 +137,72 @@ def _cmd_versiones(args: argparse.Namespace) -> int:
     return 0
 
 
+def _imprimir_diagnostico(diag, ruido: bool) -> None:
+    log = diag.log
+    print(f"Log: {log.path}  ({len(log.entries)} entradas"
+          + (f", iniciado {log.started:%Y-%m-%d %H:%M:%S}" if log.started else "")
+          + (f", opciones: {log.run_options}" if log.run_options else "") + ")")
+    for f in diag.findings:
+        if f.severity == "ruido" and not ruido:
+            continue
+        print(f"\n[{f.severity}] {f.title}  ({f.count} líneas)")
+        print(f"  Causa: {f.cause}")
+        print(f"  Qué hacer: {f.action}")
+        for d in f.details[:15]:
+            print("    " + d.replace("\n", "\n    "))
+        if len(f.details) > 15:
+            print(f"    … y {len(f.details) - 15} más")
+    ocultos = len(diag.by_severity("ruido"))
+    if ocultos and not ruido:
+        print(f"\n({ocultos} grupos de ruido normal ocultos; usa --ruido para verlos)")
+
+
+def _diagnosticar(args: argparse.Namespace, ruta: Path) -> int:
+    from dawn_tool.logs import WarningsLog, diagnose
+
+    idx = None
+    if not args.sin_mod:
+        _r, idx = _abrir_indice(args)
+    diag = diagnose(WarningsLog.read(ruta), idx, game_dir=config.load().game_dir)
+    _imprimir_diagnostico(diag, args.ruido)
+    if idx:
+        idx.close()
+    return 1 if diag.by_severity("error") else 0
+
+
+def _cmd_errores(args: argparse.Namespace) -> int:
+    from dawn_tool.errors import ConfigError
+    from dawn_tool.logs import store
+
+    if args.log:
+        ruta = Path(args.log)
+    else:
+        game = config.load().require_game_dir()
+        actual = store.find_log(game)
+        if actual is None:
+            raise ConfigError(f"No hay warnings.log en {game}. Abre el juego una vez (o usa `dawn-tool lanzar`).")
+        ruta = store.archive(actual)
+        print(f"Copia guardada en {ruta}")
+    return _diagnosticar(args, ruta)
+
+
+def _cmd_lanzar(args: argparse.Namespace) -> int:
+    from dawn_tool.errors import ConfigError
+    from dawn_tool.logs import launcher
+
+    cfg = config.load()
+    game = cfg.require_game_dir()
+    mod = args.mod or cfg.mod
+    if not mod:
+        raise ConfigError("No hay mod elegido. Usa `dawn-tool config --mod NOMBRE` o `--mod`.")
+    print("Comando: " + " ".join(launcher.command(game, mod, dev=not args.sin_dev, nomovies=True)))
+    ruta = launcher.run_and_collect(game, mod, dev=not args.sin_dev, progress=print)
+    if ruta is None:
+        return 1
+    print(f"Log guardado en {ruta}")
+    return _diagnosticar(args, ruta)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="dawn-tool", description="Herramientas para mods de Dark Crusade.")
     ap.add_argument("--version", action="version", version=f"dawn-tool {__version__}")
@@ -163,6 +231,20 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("ruta")
     v.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
     v.set_defaults(func=_cmd_versiones)
+
+    e = sub.add_parser("errores", help="interpretar warnings.log: causa y qué hacer")
+    e.add_argument("log", nargs="?", help="log a revisar (por defecto, el warnings.log actual del juego)")
+    e.add_argument("--ruido", action="store_true", help="mostrar también las advertencias normales")
+    e.add_argument("--sin-mod", action="store_true", help="no abrir el mod (más rápido, menos detalle)")
+    e.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    e.set_defaults(func=_cmd_errores)
+
+    la = sub.add_parser("lanzar", help="abrir el juego con el mod y analizar el log al cerrarlo")
+    la.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    la.add_argument("--sin-dev", action="store_true", help="no pasar -dev al juego")
+    la.add_argument("--ruido", action="store_true", help="mostrar también las advertencias normales")
+    la.add_argument("--sin-mod", action="store_true", help="analizar sin abrir el mod")
+    la.set_defaults(func=_cmd_lanzar)
     return ap
 
 

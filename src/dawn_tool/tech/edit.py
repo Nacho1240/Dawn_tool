@@ -47,10 +47,11 @@ REQ_TYPES = {
     "global_required_addon": ("global_addon_name", T.ADDON, {}),
     "local_required_addon": ("addon_name", T.ADDON, {"replace_when_done": False}),
     "required_squad": ("squad_name", T.SQUAD, {"min_count": 1.0}),
+    "local_required_addon_exclusive": ("mutually_exclusive_with", T.ADDON, {}),
 }
 TARGET_FIELDS = {"structure_name", "structure_name_either", "structure_name_or", "required_structure_name",
                  "research_name", "research_name_either", "research_name_or", "global_addon_name", "addon_name",
-                 "squad_name"}
+                 "squad_name", "mutually_exclusive_with"}
 _FIELD_NAME = {name_hash(n): n for n in TARGET_FIELDS | {
     "research_must_not_be_complete", "hide_the_button_when_failed", "replace_when_done", "min_count",
     "max_count", "max_squad_cap", "max_cumulative_squad_cap", "max_support_cap", "is_display_requirement",
@@ -58,7 +59,7 @@ _FIELD_NAME = {name_hash(n): n for n in TARGET_FIELDS | {
 _SLOT_BASE = {name_hash("$REF"), name_hash("is_display_requirement")}
 REQ_LABEL = {"required_structure": "edificio", "required_research": "investigación",
              "global_required_addon": "addon (en cualquier edificio)", "local_required_addon": "addon (en este edificio)",
-             "required_squad": "squad"}
+             "required_squad": "squad", "local_required_addon_exclusive": "addon que lo excluye (en este edificio)"}
 
 
 def ref_for(path: str, like: str | None = None) -> str:
@@ -236,7 +237,10 @@ class TreeEditSession:
         self.changes.append(ch)
         return ch
 
-    def add_requirement(self, node: str, tipo: str, target: str) -> Change:
+    def add_requirement(self, node: str, tipo: str, target: str, *, values: dict | None = None,
+                        description: str | None = None) -> Change:
+        """Requisito nuevo en una ranura libre. `values` fija otros campos del requisito (por ejemplo
+        `research_must_not_be_complete`), por encima de los valores comunes del tipo."""
         if tipo not in REQ_TYPES:
             raise DawnToolError(f"Tipo de requisito desconocido: {tipo}.")
         campo, kind, defaults = REQ_TYPES[tipo]
@@ -254,16 +258,58 @@ class TreeEditSession:
         self._fijar(node, f"{base}/{campo}", ref_for(target), ops)
         # una ranura reusada puede traer campos de un requisito anterior de otro tipo: se quitan, porque el juego
         # los lee aunque el $REF diga otra cosa
-        self._vaciar_ranura(node, base, {campo} | set(defaults), ops)
+        self._vaciar_ranura(node, base, {campo} | set(defaults) | set(values or {}), ops)
         for c, v in defaults.items():
             if get_field(self._rgd(node).root, f"{base}/{c}") is None:
                 self._fijar(node, f"{base}/{c}", v, ops)
+        for c, v in (values or {}).items():
+            self._fijar(node, f"{base}/{c}", v, ops)
         if get_field(self._rgd(node).root, f"{base}/is_display_requirement") is None:
             self._fijar(node, f"{base}/is_display_requirement", True, ops)
-        ch = Change(f"{self.tree.label(node)}: nuevo requisito de {REQ_LABEL[tipo]} {self.tree.label(target)}",
-                    node, ops)
+        ch = Change(description or f"{self.tree.label(node)}: nuevo requisito de {REQ_LABEL[tipo]} "
+                                   f"{self.tree.label(target)}", node, ops)
         self.changes.append(ch)
         return ch
+
+    def add_exclusion(self, node: str, target: str, *, mutual: bool = True) -> list[Change]:
+        """Que `node` quede descartado si se elige `target` (y, con `mutual`, al revés), como hace el juego:
+
+        - `target` es una investigación: requisito `required_research` con `research_must_not_be_complete` y
+          `hide_the_button_when_failed` (así el juego oculta las unidades de un regimiento cuando se elige otro:
+          `guard_enable_krieg` en 3rd Generation). Vale para cualquier cosa del árbol.
+        - los dos son addons: `local_required_addon_exclusive` con `mutually_exclusive_with` (las torretas de la
+          Guardia: `addon_guard_turret` y `addon_guard_turret2`). Solo cuenta en el mismo edificio.
+        La exclusión mutua entre dos cosas que no son ni investigaciones ni addons no existe en el juego."""
+        a, b = self.tree.nodes.get(node), self.tree.nodes.get(target)
+        if a is None or b is None:
+            raise DawnToolError("Los dos tienen que estar en el árbol.")
+        if node == target:
+            raise DawnToolError("Algo no se puede excluir a sí mismo.")
+        cambios = []
+        pares = [(node, target)] + ([(target, node)] if mutual else [])
+        for x, y in pares:   # validar todo antes de cambiar nada
+            nx, ny = self.tree.nodes[x], self.tree.nodes[y]
+            if not (ny.kind == T.INVESTIGACION or (nx.kind == T.ADDON and ny.kind == T.ADDON)):
+                if x == node:
+                    raise DawnToolError("Solo se puede excluir con una investigación (para cualquier cosa) o entre "
+                                        "dos addons. Para dos unidades o edificios, crea una investigación que elija "
+                                        "entre ellos.")
+                raise DawnToolError(f"La exclusión al revés no es posible: {self.tree.label(y)} no es una "
+                                    "investigación ni un addon. Desmarca «en los dos sentidos».")
+            if not any(t == "required_none" for _k, t, _r in self.requirement_slots(x)):
+                raise DawnToolError(f"{self.tree.label(x)} no tiene ranuras de requisito libres. Quita uno antes.")
+        for x, y in pares:
+            nx, ny = self.tree.nodes[x], self.tree.nodes[y]
+            if ny.kind == T.INVESTIGACION:
+                cambios.append(self.add_requirement(
+                    x, "required_research", y,
+                    values={"research_must_not_be_complete": True, "hide_the_button_when_failed": True},
+                    description=f"{self.tree.label(x)}: se descarta si se investiga {self.tree.label(y)}"))
+            elif nx.kind == T.ADDON and ny.kind == T.ADDON:
+                cambios.append(self.add_requirement(
+                    x, "local_required_addon_exclusive", y,
+                    description=f"{self.tree.label(x)}: se descarta si se construye {self.tree.label(y)}"))
+        return cambios
 
     # ------------------------------------------------------------ guardar
 

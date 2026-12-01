@@ -81,7 +81,12 @@ class TechTab(QWidget):
         self.btn_req_cambiar.clicked.connect(self._cambiar_requisito)
         self.btn_req_quitar = QPushButton("Quitar requisito…")
         self.btn_req_quitar.clicked.connect(self._quitar_requisito)
-        for b in (self.btn_add, self.btn_quitar, self.btn_req_add, self.btn_req_cambiar, self.btn_req_quitar):
+        self.btn_excluir = QPushButton("Agregar exclusión…")
+        self.btn_excluir.setToolTip("Que esto quede descartado si se elige otra cosa: una investigación (para "
+                                    "cualquier cosa) u otro addon del mismo edificio")
+        self.btn_excluir.clicked.connect(self._agregar_exclusion)
+        for b in (self.btn_add, self.btn_quitar, self.btn_req_add, self.btn_req_cambiar, self.btn_req_quitar,
+                  self.btn_excluir):
             b.setEnabled(False)
             fila.addWidget(b)
         av.addLayout(fila)
@@ -235,7 +240,7 @@ class TechTab(QWidget):
         n = tr.nodes.get(path) if tr and path else None
         self.btn_add.setEnabled(bool(n) and n.kind == T.EDIFICIO)
         self.btn_quitar.setEnabled(bool(n) and bool(padre))
-        for b in (self.btn_req_add, self.btn_req_cambiar, self.btn_req_quitar):
+        for b in (self.btn_req_add, self.btn_req_cambiar, self.btn_req_quitar, self.btn_excluir):
             b.setEnabled(bool(n))
         if not path or tr is None or path not in tr.nodes:
             self.txt.clear()
@@ -358,6 +363,25 @@ class TechTab(QWidget):
         destino = self._elegir_nodo("¿Qué tiene que tener el jugador?", (REQ_TYPES[tipo][1],))
         if destino:
             self._hacer(self.sesion.add_requirement, self._sel, tipo, destino)
+
+    def _agregar_exclusion(self) -> None:
+        if not self._sel:
+            return
+        n = self.tree.nodes[self._sel]
+        kinds = (T.INVESTIGACION, T.ADDON) if n.kind == T.ADDON else (T.INVESTIGACION,)
+        destino = self._elegir_nodo(f"¿Qué descarta a {self.tree.label(self._sel)} si se elige?", kinds,
+                                    {self._sel})
+        if not destino:
+            return
+        d = self.tree.nodes[destino]
+        mutuo = False
+        # al revés solo se puede si esto es una investigación o si los dos son addons
+        if n.kind == T.INVESTIGACION or (n.kind == T.ADDON and d.kind == T.ADDON):
+            r = QMessageBox.question(
+                self, "Dawn Tool", f"¿En los dos sentidos? (si se elige {self.tree.label(self._sel)}, también se "
+                f"descarta {self.tree.label(destino)})")
+            mutuo = r == QMessageBox.StandardButton.Yes
+        self._hacer(lambda: self.sesion.add_exclusion(self._sel, destino, mutual=mutuo))
 
     def _cambios(self) -> None:
         s = getattr(self, "sesion", None)

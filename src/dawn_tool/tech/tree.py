@@ -62,7 +62,7 @@ _REQ_FIELDS = {
     name_hash("research_name"): INVESTIGACION, name_hash("research_name_either"): INVESTIGACION,
     name_hash("research_name_or"): INVESTIGACION,
     name_hash("global_addon_name"): ADDON, name_hash("addon_name"): ADDON,
-    name_hash("squad_name"): SQUAD,
+    name_hash("squad_name"): SQUAD, name_hash("mutually_exclusive_with"): ADDON,
 }
 _LEFTOVER_KIND = {
     name_hash("structure_name"): "required_structure", name_hash("structure_name_either"): "required_structure_either",
@@ -105,7 +105,8 @@ class Req:
         quien = (" o ".join(label(t) for t in self.targets) if self.targets else "") or ", ".join(self.missing)
         tipo = self.kind.replace("required_", "").replace("_", " ")
         extra = ", ".join(f"{k} {v:g}" if isinstance(v, float) else f"{k} {v}" for k, v in self.values.items())
-        neg = "que NO esté completa: " if self.negated else ""
+        neg = ("se descarta si se elige: " if self.kind.endswith("_exclusive") else
+               "que NO esté completa: " if self.negated else "")
         out = f"{tipo}: {neg}{quien}" + (f" ({extra})" if extra else "") if quien else f"{tipo} ({extra})"
         if self.links and not self.display:
             # is_display_requirement = false: mientras no se cumple, el botón no aparece (los 136 requisitos de
@@ -359,7 +360,8 @@ def build(index: Index, texts: dict[int, str] | None = None, progress: Progress 
                 if campo is None:
                     continue
                 tipo, sobra = _LEFTOVER_KIND[campo], True
-            r = Req(tipo, [], [], display=bool(d.get((_DISPLAY,), False)), negated=bool(d.get((_NEGATED,), False)),
+            r = Req(tipo, [], [], display=bool(d.get((_DISPLAY,), False)),
+                    negated=bool(d.get((_NEGATED,), False)) or tipo.endswith("_exclusive"),
                     leftover=sobra)
             for sub, v in d.items():
                 if len(sub) != 1 or sub[0] in (_REF, _DISPLAY, _NEGATED):

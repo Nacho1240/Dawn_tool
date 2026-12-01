@@ -224,6 +224,53 @@ def test_campos_sobrantes_en_una_ranura_vacia(tmp_path):
     i2.close()
 
 
+def test_exclusiones(tmp_path):
+    from dawn_tool.patch import RecipeBook, plan_reapply
+    from dawn_tool.tech.edit import TreeEditSession
+    g, idx, patch = _parche(tmp_path)
+    s = TreeEditSession(idx, T.build(idx))
+    marine = "attrib/sbps/races/orden/orden_squad_marine.rgd"
+    granadas, secreto = "attrib/research/orden_granadas.rgd", "attrib/research/orden_secreto.rgd"
+    with pytest.raises(DawnToolError, match="Solo se puede excluir"):
+        s.add_exclusion(marine, "attrib/sbps/races/orden/orden_squad_heroe.rgd")
+    with pytest.raises(DawnToolError, match="no tiene ranuras"):
+        s.add_exclusion(granadas, secreto)            # secreto no tiene tabla de requisitos
+    assert s.changes == []                            # no quedó nada a medias
+    [ch] = s.add_exclusion(marine, granadas, mutual=False)
+    assert "se descarta si se investiga" in ch.description
+    s.plan(patch).apply(backup_root=tmp_path / "resp")
+    i2 = Index.build(resolve(g, "DawnTool_MiMod"))
+    t2 = T.build(i2)
+    [r] = [r for r in t2.nodes[marine].requires if r.kind == "required_research"]
+    assert r.negated and r.targets == [granadas] and not r.links
+    assert "que NO esté completa" in r.describe(t2.label)
+    p2 = patch
+    assert not plan_reapply(i2, p2, RecipeBook.load(p2.recipes_path)).skipped
+    i2.close()
+
+
+def test_exclusion_entre_addons(tmp_path):
+    from dawn_tool.tech.edit import TreeEditSession
+    extra = dict(MOD[1])
+    vacia = RgdTable()
+    vacia["required_1"] = _t(**{"$REF": "requirements\\required_none.lua", "is_display_requirement": False})
+    extra["Data/attrib/addons/orden_a.rgd"] = rgd(requirements=vacia)
+    vacia2 = RgdTable()
+    vacia2["required_1"] = _t(**{"$REF": "requirements\\required_none.lua", "is_display_requirement": False})
+    extra["Data/attrib/addons/orden_b.rgd"] = rgd(requirements=vacia2)
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": (MOD[0], extra)})
+    idx = Index.build(resolve(g, "MiMod"))
+    s = TreeEditSession(idx, T.build(idx))
+    a, b = "attrib/addons/orden_a.rgd", "attrib/addons/orden_b.rgd"
+    cambios = s.add_exclusion(a, b)
+    assert len(cambios) == 2
+    ra = s.files[a].root["requirements"]["required_1"]
+    assert ra["$REF"] == "requirements\\local_required_addon_exclusive.lua"
+    assert ra["mutually_exclusive_with"] == "addons\\orden_b.lua"
+    assert s.files[b].root["requirements"]["required_1"]["mutually_exclusive_with"] == "addons\\orden_a.lua"
+    idx.close()
+
+
 def test_sin_ranuras_libres_y_tipos(tmp_path):
     from dawn_tool.tech.edit import TreeEditSession
     g, idx, patch = _parche(tmp_path)

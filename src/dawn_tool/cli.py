@@ -484,6 +484,34 @@ def _cmd_clonar(args: argparse.Namespace) -> int:
     return _mostrar_y_aplicar(args, cp, plan)
 
 
+def _cmd_danados(args: argparse.Namespace) -> int:
+    import time
+
+    from dawn_tool.check import damaged as dm
+    from dawn_tool.index.cache import DerivedCache
+    from dawn_tool.patch import base_of
+
+    r, idx = _abrir_indice(args)
+    t = time.perf_counter()
+    malos = dm.scan(idx, DerivedCache.for_mod(base_of(r.name) or r.name),
+                    include_game=args.juego)
+    print(f"{len(malos)} archivos dañados ({time.perf_counter() - t:.0f} s).")
+    for d in malos:
+        donde = "suelto" if d.removable else "dentro de un .sga"
+        queda = f"; si se elimina, el juego usa la de {d.fallback}" if d.fallback else "; no hay otra versión"
+        print(f"  {d.path}  [{d.module}, {donde}{queda}]\n      {d.error[:160]}")
+    if not args.eliminar or not malos:
+        idx.close()
+        return 1 if malos else 0
+    plan = dm.plan_delete(idx, malos)
+    for p in plan.preview():
+        print(f"    {p.kind.value}: {p.rel}")
+    t2 = plan.apply()
+    print(f"Eliminados, con respaldo en {t2.backup_dir}. Se puede deshacer desde «Archivos dañados» en la interfaz.")
+    idx.close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="dawn-tool", description="Herramientas para mods de Dark Crusade.")
     ap.add_argument("--version", action="version", version=f"dawn-tool {__version__}")
@@ -551,6 +579,12 @@ def build_parser() -> argparse.ArgumentParser:
     de.add_argument("--mostrar", type=int, default=20, help="cuántos elementos mostrar por lista (20)")
     de.add_argument("--mod", metavar="NOMBRE", help="mod de destino en vez del configurado")
     de.set_defaults(func=_cmd_dependencias)
+
+    da = sub.add_parser("danados", help="archivos del mod que no se pueden leer (modelos, texturas, eventos…)")
+    da.add_argument("--eliminar", action="store_true", help="borrar los que están sueltos (con respaldo)")
+    da.add_argument("--juego", action="store_true", help="revisar también los del juego base")
+    da.add_argument("--mod", metavar="NOMBRE", help="usar otro mod en vez del configurado")
+    da.set_defaults(func=_cmd_danados)
 
     tp = sub.add_parser("trasplantar", help="traer una unidad de otro mod al parche del mod (vista previa)")
     tp.add_argument("unidad", help="squad o entidad del otro mod: ruta o nombre")

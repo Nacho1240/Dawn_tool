@@ -162,7 +162,7 @@ Pendiente para etapas siguientes:
 - Comprobar en el juego el orden entre `DataFolder` y `ArchiveFile` (`resolver.PRIORITY_VERIFIED`).
 - Escritura de SGA (etapa 8) y la carpeta `Engine`.
 - Si el juego no aguanta tantos módulos en la cadena (parche → mod → assets → DXP2 → W40k), anotarlo.
-- Una revisión de "archivos dañados" (hay 7 en 3rd Generation, ver `docs/REFERENCIA.md`).
+- ~~Una revisión de "archivos dañados"~~ **Hecha (2026-12-01):** `check/damaged.py`, botón «Archivos dañados…» en «Resumen» y `dawn-tool danados [--eliminar]`. Con 3rd Generation: los 7 conocidos, `art/events/dowxp_taubaseshield.events` (no es chunky) y 25 `.fda` vacíos (0 bytes) del Reaver Titan y otros. Los sueltos se pueden eliminar con respaldo y deshacer (lo único que escribe fuera del mod de parches, a pedido del usuario).
 - El ejecutable con PyInstaller: `gui/app.py` ya llama a `multiprocessing.freeze_support()`.
 
 ## Uso de agentes

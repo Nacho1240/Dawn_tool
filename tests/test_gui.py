@@ -650,3 +650,35 @@ def test_trasplantar_y_clonar(app, tmp_path, monkeypatch):
     _fin_tareas(app)
     assert "attrib/ebps/races/orden/troops/orden_x_copia.rgd" in win.index
     win.close()
+
+
+def test_archivos_danados(app, tmp_path, monkeypatch):
+    import test_damaged as td
+    from dawn_tool.gui import patch_tab
+    g = td._juego(tmp_path)
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Yes)
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    win._danados()
+    dlg = win._dlg_dan
+    dlg._revisar()
+    _esperar(app, lambda: dlg.items)
+    _fin_tareas(app)
+    assert dlg.tree.topLevelItemCount() == 4 and "3 se pueden eliminar" in dlg.lbl.text()
+    dlg._marcar(True)
+    assert len(dlg.marcados()) == 3
+    dlg._eliminar()
+    _esperar(app, lambda: win.index is not None and "art/ebps/roto.rtx" not in win.index)
+    _fin_tareas(app)
+    assert dlg.btn_deshacer.isEnabled()
+    dlg._deshacer()
+    _esperar(app, lambda: win.index is not None and "art/ebps/roto.rtx" in win.index)
+    _fin_tareas(app)
+    win.close()

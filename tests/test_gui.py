@@ -135,3 +135,39 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
     assert i3.winner("attrib/weapon/plasma.rgd").source.module == "DXP2"  # la copia del mod se borró
     i3.close()
     win.close()
+
+
+def test_errores_analiza_el_log(app, tmp_path, monkeypatch):
+    import test_logs
+    from dawn_tool.logs import store
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_logs.MOD})
+    (g / "warnings.log").write_text(test_logs.LOG_MOD, encoding="latin-1")
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    tab = win.tab_err
+    assert win.tabs.isTabEnabled(win.tabs.indexOf(tab))  # funciona sin abrir el mod
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    tab._traer()
+    _esperar(app, lambda: tab.diag is not None)
+    _fin_tareas(app)
+    assert len(store.archived()) == 1 and tab.cmb.count() == 1
+    primero = tab.tree.topLevelItem(0)
+    assert primero.text(1) == "error"
+    tipos = {tab.tree.topLevelItem(i).text(1) for i in range(tab.tree.topLevelItemCount())}
+    assert "ruido" not in tipos
+    tab.chk_ruido.setChecked(True)
+    assert "ruido" in {tab.tree.topLevelItem(i).text(1) for i in range(tab.tree.topLevelItemCount())}
+    # una fila de detalle con archivo lleva a «Archivos»
+    trad = next(tab.tree.topLevelItem(i) for i in range(tab.tree.topLevelItemCount())
+                if "otro idioma" in tab.tree.topLevelItem(i).text(0))
+    hijo = trad.child(0)
+    tab.tree.setCurrentItem(hijo)
+    assert "Causa:" in tab.txt.toPlainText()
+    tab._doble_clic(hijo, 0)
+    assert win.tabs.currentIndex() == 1 and win.tbl_versiones.rowCount() == 1
+    win.close()

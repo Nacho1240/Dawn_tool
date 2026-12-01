@@ -65,6 +65,9 @@ class MainWindow(QMainWindow):
         from dawn_tool.gui.textures_tab import TexturesTab
         self.tab_tex = TexturesTab(self)
         self.tabs.addTab(self.tab_tex, "Texturas")
+        from dawn_tool.gui.errors_tab import ErrorsTab
+        self.tab_err = ErrorsTab(self)
+        self.tabs.addTab(self.tab_err, "Errores")
         lay.addWidget(self.tabs)
         self.setCentralWidget(central)
 
@@ -163,6 +166,7 @@ class MainWindow(QMainWindow):
         self._llenar_archivos()
         self.tab_dano.cargar()
         self.tab_tex.cargar()
+        self.tab_err.cargar()
         if self._seleccionar:
             self.tab_dano._unidad(self._seleccionar)
             self._seleccionar = None
@@ -177,7 +181,8 @@ class MainWindow(QMainWindow):
 
     def _habilitar(self, on: bool) -> None:
         for i in range(1, self.tabs.count()):
-            self.tabs.setTabEnabled(i, on)
+            # «Errores» funciona sin el mod abierto (con menos detalle)
+            self.tabs.setTabEnabled(i, on or self.tabs.widget(i) is self.tab_err)
 
     def _correr(self, fn, ok, mensaje: str) -> None:
         self.statusBar().showMessage(mensaje)

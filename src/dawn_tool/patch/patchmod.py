@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dawn_tool.errors import DawnToolError
-from dawn_tool.formats.module import ModuleFile
+from dawn_tool.formats.module import FIELD_MAX, FILENAME_MAX, ModuleFile
 from dawn_tool.index.indexer import Index
 from dawn_tool.index.resolver import find_module_file
 from dawn_tool.safety.transaction import ChangePlan
@@ -96,7 +96,11 @@ class PatchMod:
             raise DawnToolError(f"No existe {self.base}.module en {self.game_dir}.")
         m = ModuleFile.read(p)
         ui = m.ui_name or ""
-        ui = f"Dawn Tool: {self.base}" if not ui or ui.startswith("$") else f"{ui} (Dawn Tool)"
+        if not ui or ui.startswith("$"):
+            ui = self.base
+        # El juego lee UIName en un búfer de 32 bytes: más largo, rechaza el .module (probado el 2026-12-01
+        # con «Dawn of War: 3rd Generation (Dawn Tool)», 39 caracteres).
+        ui = ("DT: " + ui)[:FIELD_MAX["UIName"]].rstrip()
         lineas = [
             "[global]", "",
             f"UIName = {ui}",
@@ -110,8 +114,8 @@ class PatchMod:
             "",
             "DataFolder.1 = Data",
             "",
-            # Sin ninguna línea ArchiveFile el juego rechaza el .module («Failed to read field from MOD
-            # definition file», probado el 2026-12-01). Vacía, como en 3rd Generation, funciona.
+            # Como en 3rd Generation. No era la causa del rechazo del 2026-12-01 (era UIName), pero se deja
+            # igual a los .module que funcionan.
             "ArchiveFile.1 = ",
             "",
             f"RequiredMod.1 = {self.base}",
@@ -129,6 +133,11 @@ class PatchMod:
         from dawn_tool.patch.recipes import RecipeBook
         if self.exists():
             raise DawnToolError(f"{self.name}.module ya existe.")
+        if len(f"{self.name}.module") > FILENAME_MAX:
+            raise DawnToolError(
+                f"{self.name}.module tiene {len(self.name) + 7} caracteres y el juego acepta hasta {FILENAME_MAX} en "
+                f"el nombre de un .module («Mod filename is too long»). Con un mod de nombre tan largo, el mod de "
+                f"parches todavía no se puede crear.")
         plan = ChangePlan(self.game_dir, f"Crear el mod de parches {self.name}")
         plan.write(f"{self.name}.module", self.module_text().encode("utf-8"))
         plan.write(f"{self.name}/{RECIPES_FILE}", RecipeBook(self.base).to_bytes())

@@ -5,6 +5,7 @@ from dawn_tool.attrib.compare import MISSING, compare_versions
 from dawn_tool.attrib.damage import (
     path_to_weapon_ref, plan_damage, target_folder, unit_weapons, weapon_damage, weapon_ref_to_path, weapon_users,
 )
+from dawn_tool.errors import DawnToolError
 from dawn_tool.formats.rgd import RgdFile, RgdTable
 from dawn_tool.formats.rgd_hash import name_hash
 from dawn_tool.index.indexer import Index
@@ -245,8 +246,23 @@ def test_modulo_del_parche(idx):
     texto = PatchMod(idx.resolved.game_dir, "MiMod").module_text()
     assert "ModFolder = DawnTool_MiMod" in texto and "RequiredMod.1 = MiMod" in texto
     assert "RequiredMod.2 = DXP2" in texto and "DataFolder.1 = Data" in texto and "\r\n" in texto
-    # sin ninguna línea ArchiveFile el juego rechaza el .module (probado el 2026-12-01)
     assert "\r\nArchiveFile.1 = \r\n" in texto
+    from dawn_tool.formats.module import ModuleFile
+    assert ModuleFile.parse(texto.encode("utf-8")).too_long() == []
+
+
+def test_nombre_del_parche_cabe_en_el_juego(tmp_path):
+    from dawn_tool.formats.module import ModuleFile
+    # el UIName de 3rd Generation + «(Dawn Tool)» tenía 39 caracteres y el juego rechazó el .module
+    g = synth.make_game(tmp_path / "juego", extra_modules={"Largo": (
+        [("UIName", "Dawn of War: 3rd Generation"), ("ModFolder", "Largo"), ("DataFolder.1", "Data"),
+         ("RequiredMod.1", "DXP2")], {"Data/x.txt": b""})})
+    m = ModuleFile.parse(PatchMod(g, "Largo").module_text().encode("utf-8"))
+    assert m.ui_name == "DT: Dawn of War: 3rd Generation" and len(m.ui_name) == 31 and m.too_long() == []
+    viejo = ModuleFile.parse(b"[global]\r\nUIName = Dawn of War: 3rd Generation (Dawn Tool)\r\nModVersion = 1.0\r\n")
+    assert viejo.too_long() == [("UIName", 39, 31)]
+    with pytest.raises(DawnToolError, match="31"):
+        PatchMod(g, "Un_mod_con_nombre_muy_largo").plan_create()
 
 
 def test_reparar_modulo_del_parche(idx, tmp_path):

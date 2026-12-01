@@ -205,7 +205,8 @@ _NO_MOD = re.compile(r"^Unable to load MOD '(.+?)' -- trying to use default MOD"
 
 
 def _r_mod_rechazado(c: _Ctx) -> None:
-    """El juego no pudo leer un .module (comprobado el 2026-12-01 con el parche sin ArchiveFile)."""
+    """El juego no pudo leer un .module (2026-12-01: el parche tenía un UIName de 39 caracteres)."""
+    from dawn_tool.formats.module import FIELD_MAX, ModuleFile
     malos: dict[str, list[int]] = {}
     for i, e in enumerate(c.log.entries):
         m = _BAD_MODULE.match(e.message) if e.category == "MOD" else None
@@ -222,18 +223,29 @@ def _r_mod_rechazado(c: _Ctx) -> None:
         nombre = archivo.removesuffix(".module")
         no = [ln for n, ln in sin_cargar if n.lower() == nombre.lower()]
         parche = nombre.lower().startswith("dawntool_")
+        largos: list[tuple[str, int, int]] = []
+        ruta = c.game_dir / archivo if c.game_dir is not None else None
+        if ruta is not None and ruta.is_file():
+            try:
+                largos = ModuleFile.read(ruta).too_long()
+            except Exception:
+                largos = []
         cause = (f"El juego no pudo leer un campo de {archivo} y no cargó ese mod"
                  + (": abrió Dark Crusade sin mod (dxp2). Si después elegiste otro mod en el menú, jugaste con ese, "
                     "no con este." if no else "."))
+        if largos:
+            cause += " Campos más largos de lo que el juego acepta: " + "; ".join(
+                f"{k} tiene {n} caracteres (máximo {mx})" for k, n, mx in largos) + "."
+        elif ruta is not None and ruta.is_file():
+            cause += " El archivo actual ya no tiene campos demasiado largos: si lo cambiaste después, vuelve a probar."
         if parche:
-            cause += (" Es el mod de parches de Dawn Tool: las versiones anteriores lo creaban sin ninguna línea "
-                      "ArchiveFile, y el juego lo rechaza. Ningún cambio del parche llegó al juego.")
+            cause += " Es el mod de parches de Dawn Tool: ningún cambio del parche llegó al juego."
             action = ("En la pestaña «Parche», usa «Reparar el .module del parche» y vuelve a lanzar la prueba "
                       "desde «Errores».")
         else:
-            action = (f"Compara {archivo} con un .module que funcione (por ejemplo DXP2.module): revisa que tenga "
-                      "[global], UIName, DllName, ModFolder, DataFolder.1, ArchiveFile.1 (puede ir vacío) y "
-                      "RequiredMod.1, sin líneas raras.")
+            action = ("Acorta los campos indicados" if largos else
+                      f"Compara {archivo} con un .module que funcione (por ejemplo DXP2.module)") + (
+                      f". Topes del juego: " + ", ".join(f"{k} {v}" for k, v in FIELD_MAX.items()) + " caracteres.")
         c.add(Finding("mod_rechazado", "error", f"El juego no aceptó {archivo}", cause, action,
                       lines=lines + no, files=[]))
     for nombre, ln in sin_cargar:

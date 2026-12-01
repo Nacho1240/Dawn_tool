@@ -71,6 +71,13 @@ def _norm(clave: str) -> tuple[str, int | None]:
     return clave.lower(), None
 
 
+# Tamaño del búfer con que darkcrusade.exe lee cada campo (sacado del desensamblado de la función que lee
+# el .module, 2026-12-01), menos el \0 final. Un valor más largo hace fallar la lectura y el juego no carga el mod.
+FIELD_MAX = {"UIName": 31, "Description": 255, "DllName": 31, "ModFolder": 259, "ModVersion": 15,
+             "TextureFE": 259, "TextureIcon": 259}
+FILENAME_MAX = 31   # «Mod filename is too long! (max 31 chars)» [verificar si cuenta la extensión]
+
+
 class ModuleFile:
     """Contenido de un `.module` con ida y vuelta exacta."""
 
@@ -174,6 +181,16 @@ class ModuleFile:
 
     def _lista(self, base: str) -> list[str]:
         return [v for _, v in self.numbered(base) if v != ""]
+
+    def too_long(self) -> list[tuple[str, int, int]]:
+        """Campos que no caben en el búfer con que los lee darkcrusade.exe: (campo, largo, máximo).
+        Con uno así, el juego rechaza el .module («Failed to read field from MOD definition file»)."""
+        out = []
+        for key, maximo in FIELD_MAX.items():
+            v = self.get(key)
+            if v is not None and len(v.encode("latin-1", "replace")) > maximo:
+                out.append((key, len(v), maximo))
+        return out
 
     @property
     def ui_name(self) -> str | None:

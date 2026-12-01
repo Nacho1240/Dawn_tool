@@ -332,15 +332,18 @@ def test_log_real(game_dir):
     assert sum(1 for e in log.entries if e.stamp) == con_hora
 
 
-def test_modulo_rechazado_por_el_juego():
-    # líneas del log real del 2026-12-01 (el parche sin ArchiveFile)
+def test_modulo_rechazado_por_el_juego(tmp_path):
+    # líneas del log real del 2026-12-01: el UIName del parche tenía 39 caracteres
+    (tmp_path / "DawnTool_DOW3G_Data_DC.module").write_bytes(
+        b"[global]\r\nUIName = Dawn of War: 3rd Generation (Dawn Tool)\r\nModFolder = DawnTool_DOW3G_Data_DC\r\n")
     log = WarningsLog.parse(_log(
         "11:46:29.93   MOD -- (mod manager) Failed to read field from MOD definition file "
         "'DawnTool_DOW3G_Data_DC.module'\n"
         "11:46:29.93   GAME -- Unable to load MOD 'DawnTool_DOW3G_Data_DC' -- trying to use default MOD!\n"
         "11:46:29.93   MOD -- Initializing Mod dxp2, 1.0\n"))
-    d = diagnose(log)
+    d = diagnose(log, game_dir=tmp_path)
     f = next(x for x in d.findings if x.rule == "mod_rechazado")
+    assert "UIName tiene 39 caracteres (máximo 31)" in f.cause
     assert f.severity == "error" and "DawnTool_DOW3G_Data_DC.module" in f.title
     assert "Reparar el .module" in f.action and len(f.lines) == 2
     assert not any(x.rule == "sin_regla" for x in d.findings)

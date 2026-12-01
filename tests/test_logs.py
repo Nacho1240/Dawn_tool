@@ -392,3 +392,17 @@ def test_requisito_a_algo_que_no_existe():
     assert "venerable.rgd pide inq_branch (research item), inq_astra (entity)" in f.cause
     assert f.files == ["attrib/sbps/races/inq/venerable.rgd"] and "Quitar requisito" in f.action
     assert not any(x.rule == "sin_regla" for x in d.findings)
+
+
+def test_cuelgue_al_salir():
+    cuerpo = "".join(x + chr(10) for x in [
+        "17:08:34.00   GAME -- Starting mission...",
+        "17:20:57.42   GAME -- Ending mission (?)",
+        "17:20:57.42   GAME -- Resetting SIM...",
+        "17:20:57.42   MOD -- Shutting down Mod 'mimod'...",
+    ])
+    d = diagnose(WarningsLog.parse(_log(cuerpo, cierre=False)))
+    f = next(x for x in d.findings if x.rule == "cierre")
+    assert f.severity == "aviso" and f.title == "El juego se colgó al cerrarse"
+    assert f.cause.startswith("La partida se jugó") and "menú principal" in f.action
+

@@ -157,6 +157,22 @@ def _r_cierre(c: _Ctx) -> None:
     if not log.entries:
         return
     ult = log.entries[-1]
+    if ult.message.startswith("Shutting down Mod"):
+        # 2026-12-01: tras 12 minutos de partida sin errores, «Salir a Windows» dejó el juego congelado con el
+        # ratón capturado y hubo que cerrarlo desde el Administrador de tareas. El log termina aquí.
+        jugo = any(e.message.startswith("Starting mission") for e in log.entries)
+        c.add(Finding(
+            "cierre", "aviso", "El juego se colgó al cerrarse",
+            ("La partida se jugó y terminó; " if jugo else "") + "el log se corta al apagar el mod («Shutting down "
+            "Mod»), sin «Application closed without errors». El juego se congeló al salir (o lo cerraste a la fuerza "
+            "en ese momento). Los datos del mod ya se habían cargado y usado sin fallar, así que no apunta a un "
+            "archivo concreto.",
+            "Si vuelve a pasar, sal primero al menú principal y desde ahí a Windows. Para saber si lo causa un cambio "
+            "del parche, repite una partida corta con el mod original (sin el parche) y sal igual: si también se "
+            "congela, es del juego o del mod, no del parche. Con mods grandes suele influir la memoria del juego "
+            "(32 bits) **[probable, sin comprobar]**.",
+            lines=[e.line for e in log.last(5)], details=[e.full() for e in log.last(5)]))
+        return
     fase = log.phase_before(len(log.entries) - 1)
     donde = f" durante «{fase.message}» ({fase.stamp})" if fase else ""
     c.add(Finding(

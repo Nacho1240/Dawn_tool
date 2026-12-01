@@ -174,6 +174,6 @@ def resultado_prueba(ruta, nombre: str) -> str:
     if rechazo:
         return f"El juego rechazó el módulo de prueba: {rechazo[0].cause}"
     if any(b.name.lower() == nombre.lower() for b in log.blocks):
-        return (f"El juego cargó {nombre}. Si viste los cambios del parche (por ejemplo, el daño de las armas), el "
-                "juego lee los SGA de Dawn Tool: cuéntaselo a Claude para anotarlo. El log quedó guardado en «Errores».")
+        return (f"El juego cargó {nombre}. Comprueba que se vean los cambios del mod (por ejemplo, el daño de las "
+                "armas). El log quedó guardado en «Errores».")
     return f"El log no muestra que se haya cargado {nombre}: revísalo en «Errores»."

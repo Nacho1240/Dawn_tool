@@ -86,6 +86,7 @@ Decisiones a tomar al implementar B1 y B2 **[decidir]**: nombre y ubicación del
 7. **Textos y versiones:** gestor de `.ucs` (7), asistente de traducción (12) y comparación de versiones (13).
 8. **Estructura y publicación:** detector de conflictos (10), empaquetador (8) con escritura de SGA y árbol tecnológico (9).
 9. **Clonado y trasplante:** motor común del clonado (6) y del trasplante entre mods (11), en el orden de fases (a), (b) y (c). Depende del gestor de `.ucs`, del árbol tecnológico y del modelo de unidad.
+10. **Interfaz:** ordenar la interfaz y hacerla más clara y amable, sin funciones nuevas. Ver «Próxima sesión: etapa 10».
 
 Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
@@ -150,13 +151,33 @@ Cada etapa debe dejar algo usable desde la interfaz, no solo código interno.
 
 **Fases (b) y (c) hechas (2026-12-01), `transplant/copier.py` y `dawn-tool trasplantar UNIDAD --de ORIGEN [--edificio X] [--textos-destino] [--aplicar]` y `dawn-tool clonar UNIDAD NUEVO [--nombre "…"] [--edificio X] [--aplicar]`:** todo va al mod de parches en un solo plan (vista previa, respaldo, deshacer) con una receta. Trasplante: lo que falta se copia; lo que choca se copia como `<prefijo>_<nombre>` si lo nombra un RGD (datos, modelos, iconos, eventos) y se reescriben las referencias; texturas, efectos y sonidos que chocan usan la versión del destino (aviso). Textos: los que faltan se agregan con su ID si el rango lo permite; los que chocan se renumeran después del rango del `.ucs` principal del destino (o, con `--textos-destino`, usan el texto del destino). Receta `traer` (al volver a aplicar, el archivo traído se deja como está). Clonado: squad y sus entidades (`<entidad>_<sufijo>`), nombre visible nuevo opcional, recetas `copiar` + `fijar` que «Volver a aplicar» rehace. Integración: agregar la unidad a un edificio con el editor del árbol, en el mismo plan. Prueba en seco con datos reales: Dreadknight de Inquisition → 3rd Generation, 98 archivos (1 renombrado: `formations/inquisition_block.rgd`) y agregado al Astra Telepathica; clonar los marines del Caos como «élite» con el templo, 6 archivos. **Sin probar en el juego.**
 
-### Próxima sesión: etapa 9
+**Comprobado en el juego (2026-12-01):** el Venerable de Inquisition trasplantado a 3rd Generation, con requisitos quitados desde «Árbol», se produce, habla y muestra sus botones bien después de «Reparar el parche» (los `_default` de sonido y los íconos grises; ver REFERENCIA). Una escaramuza larga sin problemas. Queda uno: desde `inquisition_librarium` hace la animación pero no sale y bloquea la cola (ver REFERENCIA, «Edificio que no puede sacar la unidad»).
 
-1. Preguntar si probó en el juego un cambio del editor del árbol y un trasplante o un clon aplicado con `--aplicar`.
-2. **Interfaz hecha (2026-12-01):** pestaña «Clonar y trasplantar» (`gui/transplant_tab.py`): modo traer de otro mod o clonar en este; mod de origen y sus squads (con filtro); «Analizar qué necesita» muestra los archivos por estado y tipo, los textos, los requisitos que faltan en el destino y las referencias rotas; opciones (prefijo, usar los textos del destino; nombre de archivo, nombre en el juego y copiar entidades) y edificio que la produce; vista previa, aplicar y deshacer desde «Parche». Falta probar en el juego un trasplante y un clon.
-3. Etapa 9: motor común del clonado (6) y del trasplante (11), en el orden de fases (a) análisis, (b) copia con renombrado y renumeración, (c) integración al menú de construcción. Se apoya en `tech/edit.py` (`add_production`), `texts/catalog.py` (IDs libres y `plan_texts`) y el modelo de unidad.
-Nota: la edición masiva también tiene el modo «respecto al original» (por defecto) y fijar un valor reemplaza las recetas anteriores del campo; `patch.recipes.original_source` da la versión original (también de las copias).
-3. Opcional: apoyo de la API de Claude para lo que las reglas no cubren.
+**Etapa 9 terminada.**
+
+### Próxima sesión: etapa 10 (interfaz)
+
+Ya no se agregan funciones: la etapa ordena lo que hay para que se entienda sin conocer el código. Hoy son 12 pestañas en una sola fila, más 5 herramientas sueltas en botones de «Resumen» y otros diálogos. Cada pestaña tiene sus propios botones de vista previa, aplicar y deshacer, con nombres distintos.
+
+Propuesta (se ajusta con el usuario antes de empezar):
+
+1. **Agrupar las herramientas por tarea.** Usar un panel lateral o pestañas en dos niveles en vez de 12 pestañas planas. Grupos posibles:
+   - Explorar: Resumen, Archivos, Buscar, Texturas.
+   - Balance: Daño, Edición masiva.
+   - Unidades: Árbol, Clonar y trasplantar.
+   - Textos: Textos, Traducción.
+   - Probar: Errores, lanzar el juego.
+   - Publicar: Parche, conflictos, versiones, empaquetar.
+
+   Las herramientas que hoy son botones de «Resumen» van al grupo que les toca.
+2. **Pantalla de inicio.** Sin mod abierto, mostrar los pasos: elegir el juego, elegir el mod y crear el parche si falta. Con el mod abierto, mostrar su estado: parche al día o con reparaciones pendientes, último log con errores y cambios sin guardar.
+3. **Un mismo flujo para escribir.** Usar en todas las herramientas los mismos botones y nombres (vista previa, guardar en el parche, deshacer) y el mismo diálogo de vista previa. Agregar un historial de cambios y deshacer siempre a mano, no solo en «Parche».
+4. **Avisos y estados.** Usar la barra de estado y una notificación cuando hay que reparar el parche, cuando quedan cambios sin guardar del árbol o cuando cambió algo por fuera. Al cerrar con cambios sin guardar, preguntar.
+5. **Textos de la interfaz.** Revisar etiquetas, mensajes y explicaciones con un mismo vocabulario (squad, unidad, entidad, parche, receta), agregar ayudas emergentes en los controles que no se entienden solos y quitar términos internos.
+6. **Comodidad.** Recordar el tamaño de la ventana, la pestaña y los filtros. Agregar atajos de teclado (buscar, guardar, deshacer), ordenar y filtrar en todas las tablas, y elegir tema claro u oscuro.
+7. **Revisión final.** Recorrer cada herramienta con el mod de ejemplo y anotar lo que confunde. Reconstruir el ejecutable.
+
+Regla: la lógica no cambia. Si un arreglo de la interfaz necesita algo nuevo de la lógica, se anota aquí antes.
 
 Pendiente para etapas siguientes:
 - ~~Orden entre `DataFolder` y `ArchiveFile`~~: comprobado en el juego (2026-11-29, `resolver.PRIORITY_VERIFIED`).

@@ -50,10 +50,15 @@ def test_abrir_mod_archivos_y_buscar(app, tmp_path, monkeypatch):
     assert "MiMod" in mods and "W40k" not in mods  # W40k no es jugable
     assert win.cmb_mod.currentData() == "MiMod"
     assert not win.nav.is_enabled(win.pag_archivos)
+    win.pag_resumen.refresh()
+    assert "Para empezar" in win.pag_resumen.estado.text()
 
     win._abrir()
     _esperar(app, lambda: win.index is not None)
     assert win.nav.is_enabled(win.pag_archivos) and win.nav.is_enabled(win.pag_buscar)
+    win.pag_resumen.refresh()
+    assert "MiMod</b> abierto" in win.pag_resumen.estado.text()
+    assert "no hay mod de parches" in win.pag_resumen.estado.text()
     assert "MiMod → DXP2 → W40k" in win.lbl_cadena.text()
     assert win.tbl_origenes.rowCount() == len(win.index.sources)
 

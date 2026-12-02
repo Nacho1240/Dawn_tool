@@ -179,6 +179,10 @@ Propuesta (se ajusta con el usuario antes de empezar):
 
 Regla: la lógica no cambia. Si un arreglo de la interfaz necesita algo nuevo de la lógica, se anota aquí antes.
 
+**Hecho (2026-12-01):**
+- Parte 1: panel lateral (`gui/nav.py`, `Navigator`) con grupos Mod, Explorar, Balance, Unidades, Textos, Probar y Publicar. Cada herramienta tiene título y una línea que explica para qué sirve. Las que necesitan el mod se ven en gris hasta abrirlo. Los cinco diálogos de «Resumen» son ahora páginas (`DialogPage`): se crean al mostrarlas y se rehacen solo si se abre otro mod.
+- Parte 2: página «Inicio» (`gui/home_page.py`). Sin mod abierto muestra los pasos para empezar. Con el mod abierto muestra el estado del parche (o si necesita reparación), los avisos de los `.module`, los cambios del árbol sin guardar y el último log, con enlaces a la herramienta que corresponde. Además tiene seis accesos rápidos, y debajo van los detalles técnicos del antiguo «Resumen».
+
 Pendiente para etapas siguientes:
 - ~~Orden entre `DataFolder` y `ArchiveFile`~~: comprobado en el juego (2026-11-29, `resolver.PRIORITY_VERIFIED`).
 - ~~Escritura de SGA~~ (etapa 8, comprobada en el juego) y la carpeta `Engine` **hecha (2026-12-01)**: el resolver agrega al final `Engine\Locale\<idioma>\Data`, `Engine\Data`, `EngineExt.sga` y `Engine.sga` (interfaz base, 1366 archivos), con la prioridad más baja; el orden entre los dos SGA del motor queda **[verificar]**.

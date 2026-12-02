@@ -99,6 +99,7 @@ class PatchTab(QWidget):
         self.tbl.setRowCount(0)
         self.txt.clear()
         self.book = None
+        self.needs_repair: list[str] = []
         patch = self._patch()
         self.btn_crear.setEnabled(idx is not None and patch is None)
         self.btn_reaplicar.setEnabled(patch is not None)
@@ -107,6 +108,9 @@ class PatchTab(QWidget):
         sonido = patch.missing_sound_defaults(idx) if patch is not None and idx is not None else []
         iconos = patch.missing_disabled_icons(idx) if patch is not None and idx is not None else []
         reparar = modulo_viejo or bool(sonido) or bool(iconos)
+        self.needs_repair = ((["el .module es de una versión anterior"] if modulo_viejo else [])
+                             + ([f"faltan {len(sonido)} archivos _default de sonido"] if sonido else [])
+                             + ([f"faltan {len(iconos)} íconos grises"] if iconos else []))
         self.btn_reparar.setVisible(reparar)
         if idx is None:
             self.lbl.setText("Abre un mod.")

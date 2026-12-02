@@ -94,9 +94,9 @@ class MainWindow(QMainWindow):
 
         nav = Navigator()
         self.nav = nav
-        self.pag_resumen = nav.add("Mod", "Resumen", self._tab_resumen(),
-                                   "Qué módulos forman el mod, de dónde sale cada archivo y los problemas de los .module.",
-                                   needs_mod=False)
+        from dawn_tool.gui.home_page import HomePage
+        self.pag_resumen = nav.add("Mod", "Inicio", HomePage(self, self._tab_resumen()),
+                                   "El estado del mod de un vistazo y las tareas más comunes.", needs_mod=False)
         self.tab_patch = nav.add("Mod", "Parche", PatchTab(self),
                                  "El mod de parches donde se guardan todos los cambios: recetas, volver a aplicarlas y reparar.")
         self.pag_archivos = nav.add("Explorar", "Archivos", self._tab_archivos(),
@@ -175,6 +175,8 @@ class MainWindow(QMainWindow):
             if i >= 0:
                 self.cmb_mod.setCurrentIndex(i)
         self.btn_abrir.setEnabled(self.cmb_mod.count() > 0)
+        if hasattr(self, "pag_resumen") and self.index is None:
+            self.pag_resumen.refresh()
 
     def _elegir_juego(self) -> None:
         inicio = str(self.cfg.game_dir or (config.detect_game_dirs() or [Path.home()])[0])
@@ -232,6 +234,7 @@ class MainWindow(QMainWindow):
         self.tab_tras.cargar()
         for pag in (self.pag_dic, self.pag_pack, self.pag_dan, self.pag_conf, self.pag_ver):
             pag.reset(self.index.resolved.name)
+        self.pag_resumen.refresh()
         self._minis.clear()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()
@@ -326,7 +329,8 @@ class MainWindow(QMainWindow):
     def _tab_resumen(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        self.lbl_cadena = QLabel("Elige la carpeta del juego y un mod, y pulsa «Abrir mod».")
+        v.setContentsMargins(0, 0, 0, 0)
+        self.lbl_cadena = QLabel()
         self.lbl_cadena.setWordWrap(True)
         v.addWidget(self.lbl_cadena)
         v.addWidget(QLabel("<b>Problemas encontrados</b>"))

@@ -49,11 +49,11 @@ def test_abrir_mod_archivos_y_buscar(app, tmp_path, monkeypatch):
     mods = [win.cmb_mod.itemData(i) for i in range(win.cmb_mod.count())]
     assert "MiMod" in mods and "W40k" not in mods  # W40k no es jugable
     assert win.cmb_mod.currentData() == "MiMod"
-    assert not win.tabs.isTabEnabled(1)
+    assert not win.nav.is_enabled(win.pag_archivos)
 
     win._abrir()
     _esperar(app, lambda: win.index is not None)
-    assert win.tabs.isTabEnabled(1) and win.tabs.isTabEnabled(2)
+    assert win.nav.is_enabled(win.pag_archivos) and win.nav.is_enabled(win.pag_buscar)
     assert "MiMod → DXP2 → W40k" in win.lbl_cadena.text()
     assert win.tbl_origenes.rowCount() == len(win.index.sources)
 
@@ -153,7 +153,7 @@ def test_errores_analiza_el_log(app, tmp_path, monkeypatch):
     from dawn_tool.gui.main_window import MainWindow
     win = MainWindow()
     tab = win.tab_err
-    assert win.tabs.isTabEnabled(win.tabs.indexOf(tab))  # funciona sin abrir el mod
+    assert win.nav.is_enabled(tab)  # funciona sin abrir el mod
     win._abrir()
     _esperar(app, lambda: win.index is not None)
     tab._traer()
@@ -173,7 +173,7 @@ def test_errores_analiza_el_log(app, tmp_path, monkeypatch):
     tab.tree.setCurrentItem(hijo)
     assert "Causa:" in tab.txt.toPlainText()
     tab._doble_clic(hijo, 0)
-    assert win.tabs.currentIndex() == 1 and win.tbl_versiones.rowCount() == 1
+    assert win.nav.current() is win.pag_archivos and win.tbl_versiones.rowCount() == 1
     win.close()
 
 

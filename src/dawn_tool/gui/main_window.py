@@ -1,4 +1,4 @@
-"""Ventana principal de Dawn Tool (etapa 1: resumen del mod, archivos y búsqueda)."""
+"""Ventana principal de Dawn Tool: barra del mod arriba y herramientas agrupadas en un panel lateral."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressBar,
-    QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem,
+    QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -57,42 +57,12 @@ class MainWindow(QMainWindow):
         central = QWidget()
         lay = QVBoxLayout(central)
         lay.addLayout(self._barra())
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self._tab_resumen(), "Resumen")
-        self.tabs.addTab(self._tab_archivos(), "Archivos")
-        self.tabs.addTab(self._tab_buscar(), "Buscar")
-        from dawn_tool.gui.damage_tab import DamageTab
-        self.tab_dano = DamageTab(self)
-        self.tabs.addTab(self.tab_dano, "Daño")
-        from dawn_tool.gui.bulk_tab import BulkTab
-        self.tab_bulk = BulkTab(self)
-        self.tabs.addTab(self.tab_bulk, "Edición masiva")
-        from dawn_tool.gui.textures_tab import TexturesTab
-        self.tab_tex = TexturesTab(self)
-        self.tabs.addTab(self.tab_tex, "Texturas")
-        from dawn_tool.gui.texts_tab import TextsTab
-        self.tab_txt = TextsTab(self)
-        self.tabs.addTab(self.tab_txt, "Textos")
-        from dawn_tool.gui.translate_tab import TranslateTab
-        self.tab_trad = TranslateTab(self)
-        self.tabs.addTab(self.tab_trad, "Traducción")
-        from dawn_tool.gui.tech_tab import TechTab
-        self.tab_arbol = TechTab(self)
-        self.tabs.addTab(self.tab_arbol, "Árbol")
-        from dawn_tool.gui.transplant_tab import TransplantTab
-        self.tab_tras = TransplantTab(self)
-        self.tabs.addTab(self.tab_tras, "Clonar y trasplantar")
-        from dawn_tool.gui.errors_tab import ErrorsTab
-        self.tab_err = ErrorsTab(self)
-        self.tabs.addTab(self.tab_err, "Errores")
-        from dawn_tool.gui.patch_tab import PatchTab
-        self.tab_patch = PatchTab(self)
-        self.tabs.addTab(self.tab_patch, "Parche")
+        self.nav = self._navegacion()
         from dawn_tool.gui.watcher import ModWatcher
         self.watcher = ModWatcher(self)
         self.watcher.changed.connect(self._cambio_externo)
         self._abierto_en = 0.0
-        lay.addWidget(self.tabs)
+        lay.addWidget(self.nav, 1)
         self.setCentralWidget(central)
 
         self.progress = QProgressBar()
@@ -101,6 +71,67 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.progress)
         self._cargar_mods()
         self._habilitar(False)
+
+    # -------------------------------------------------------------- navegación
+
+    def _navegacion(self):
+        """Arma el panel lateral: las herramientas agrupadas por tarea (etapa 10)."""
+        from dawn_tool.gui.bulk_tab import BulkTab
+        from dawn_tool.gui.conflicts_dialog import ConflictsDialog
+        from dawn_tool.gui.damage_tab import DamageTab
+        from dawn_tool.gui.damaged_dialog import DamagedDialog
+        from dawn_tool.gui.dictionary_dialog import DictionaryDialog
+        from dawn_tool.gui.errors_tab import ErrorsTab
+        from dawn_tool.gui.nav import DialogPage, Navigator
+        from dawn_tool.gui.pack_dialog import PackDialog
+        from dawn_tool.gui.patch_tab import PatchTab
+        from dawn_tool.gui.tech_tab import TechTab
+        from dawn_tool.gui.texts_tab import TextsTab
+        from dawn_tool.gui.textures_tab import TexturesTab
+        from dawn_tool.gui.translate_tab import TranslateTab
+        from dawn_tool.gui.transplant_tab import TransplantTab
+        from dawn_tool.gui.versions_dialog import VersionsDialog
+
+        nav = Navigator()
+        self.nav = nav
+        self.pag_resumen = nav.add("Mod", "Resumen", self._tab_resumen(),
+                                   "Qué módulos forman el mod, de dónde sale cada archivo y los problemas de los .module.",
+                                   needs_mod=False)
+        self.tab_patch = nav.add("Mod", "Parche", PatchTab(self),
+                                 "El mod de parches donde se guardan todos los cambios: recetas, volver a aplicarlas y reparar.")
+        self.pag_archivos = nav.add("Explorar", "Archivos", self._tab_archivos(),
+                                    "Todos los archivos del mod, sus versiones y los campos de cada RGD.")
+        self.pag_buscar = nav.add("Explorar", "Buscar", self._tab_buscar(),
+                                  "Busca un texto, campo, ruta o número en todo el mod.")
+        self.tab_tex = nav.add("Explorar", "Texturas", TexturesTab(self),
+                               "Revisa las texturas que piden los modelos y dice cuáles faltan y por qué.")
+        self.pag_dic = nav.add("Explorar", "Diccionario de campos", DialogPage(lambda: DictionaryDialog(self)),
+                               "Cuántos campos de los RGD tienen nombre; aprende nombres nuevos o prueba uno a mano.")
+        self.tab_dano = nav.add("Balance", "Daño de una unidad", DamageTab(self),
+                                "Las armas de una unidad y su daño; cambia el daño en % con vista previa.")
+        self.tab_bulk = nav.add("Balance", "Edición masiva", BulkTab(self),
+                                "Cambia una estadística en muchas armas, entidades o squads a la vez.")
+        self.tab_arbol = nav.add("Unidades", "Árbol tecnológico", TechTab(self),
+                                 "Qué produce cada edificio y qué requiere cada cosa; agrega, quita o cambia requisitos.")
+        self.tab_tras = nav.add("Unidades", "Clonar y trasplantar", TransplantTab(self),
+                                "Copia una unidad de otro mod a este, o clona una de este con otro nombre.")
+        self.tab_txt = nav.add("Textos", "Textos (.ucs)", TextsTab(self),
+                               "Los textos del juego: editar, agregar con un ID libre y revisar los que faltan.")
+        self.tab_trad = nav.add("Textos", "Traducción", TranslateTab(self),
+                                "Qué falta traducir, qué cambió en el original y sugerencias.")
+        self.tab_err = nav.add("Probar", "Errores del juego", ErrorsTab(self),
+                               "Lanza el juego con el mod y explica el log: causa y qué hacer.", needs_mod=False)
+        self.pag_dan = nav.add("Probar", "Archivos dañados", DialogPage(lambda: DamagedDialog(self)),
+                               "Modelos, texturas, eventos o sonidos que el juego no puede leer.")
+        self.pag_ver = nav.add("Publicar", "Comparar versiones", DialogPage(lambda: VersionsDialog(self)),
+                               "Qué cambió entre dos versiones del mod: archivos, campos, textos, unidades y recetas.",
+                               needs_mod=False)
+        self.pag_conf = nav.add("Publicar", "Conflictos con otro mod", DialogPage(lambda: ConflictsDialog(self)),
+                                "Qué archivos y campos cambian este mod y otro instalado, y cuáles chocan.")
+        self.pag_pack = nav.add("Publicar", "Empaquetar", DialogPage(lambda: PackDialog(self)),
+                                "Valida el .module y arma, en otra carpeta, una copia del mod con un SGA.")
+        nav.show_page(self.pag_resumen)
+        return nav
 
     # ------------------------------------------------------------ barra superior
 
@@ -199,6 +230,8 @@ class MainWindow(QMainWindow):
         self.tab_trad.cargar()
         self.tab_arbol.cargar()
         self.tab_tras.cargar()
+        for pag in (self.pag_dic, self.pag_pack, self.pag_dan, self.pag_conf, self.pag_ver):
+            pag.reset(self.index.resolved.name)
         self._minis.clear()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()
@@ -255,9 +288,7 @@ class MainWindow(QMainWindow):
         self.recargar(seleccionar=getattr(self.tab_dano, "unit", None))
 
     def _habilitar(self, on: bool) -> None:
-        for i in range(1, self.tabs.count()):
-            # «Errores» funciona sin el mod abierto (con menos detalle)
-            self.tabs.setTabEnabled(i, on or self.tabs.widget(i) is self.tab_err)
+        self.nav.set_mod_open(on)
 
     def _correr(self, fn, ok, mensaje: str) -> None:
         self.statusBar().showMessage(mensaje)
@@ -298,29 +329,7 @@ class MainWindow(QMainWindow):
         self.lbl_cadena = QLabel("Elige la carpeta del juego y un mod, y pulsa «Abrir mod».")
         self.lbl_cadena.setWordWrap(True)
         v.addWidget(self.lbl_cadena)
-        fila = QHBoxLayout()
-        fila.addWidget(QLabel("<b>Problemas encontrados</b>"), 1)
-        self.btn_dic = QPushButton("Diccionario de campos…")
-        self.btn_dic.setToolTip("Cuántos campos de los RGD tienen nombre, aprender nombres nuevos y probar uno a mano")
-        self.btn_dic.clicked.connect(self._diccionario)
-        fila.addWidget(self.btn_dic)
-        self.btn_ver = QPushButton("Comparar con otra versión…")
-        self.btn_ver.setToolTip("Qué cambió entre dos versiones del mod: archivos, campos, textos, unidades y recetas")
-        self.btn_ver.clicked.connect(self._versiones)
-        fila.addWidget(self.btn_ver)
-        self.btn_conf = QPushButton("Conflictos con otro mod…")
-        self.btn_conf.setToolTip("Qué archivos y campos cambian este mod y otro instalado, y cuáles chocan")
-        self.btn_conf.clicked.connect(self._conflictos)
-        fila.addWidget(self.btn_conf)
-        self.btn_danados = QPushButton("Archivos dañados…")
-        self.btn_danados.setToolTip("Modelos, texturas, eventos o sonidos que el juego no puede leer, y eliminarlos")
-        self.btn_danados.clicked.connect(self._danados)
-        fila.addWidget(self.btn_danados)
-        self.btn_pack = QPushButton("Empaquetar para publicar…")
-        self.btn_pack.setToolTip("Valida el .module y arma, en otra carpeta, una copia del mod con un SGA")
-        self.btn_pack.clicked.connect(self._empaquetar)
-        fila.addWidget(self.btn_pack)
-        v.addLayout(fila)
+        v.addWidget(QLabel("<b>Problemas encontrados</b>"))
         self.lst_problemas = QListWidget()
         self.lst_problemas.setWordWrap(True)
         v.addWidget(self.lst_problemas, 1)
@@ -333,41 +342,24 @@ class MainWindow(QMainWindow):
         return w
 
     def _diccionario(self) -> None:
-        if not self.index or not self.dic:
-            QMessageBox.information(self, "Dawn Tool", "Abre un mod primero.")
-            return
-        from dawn_tool.gui.dictionary_dialog import DictionaryDialog
-        self._dlg_dic = DictionaryDialog(self)
-        self._dlg_dic.show()
+        self.nav.show_page(self.pag_dic)
+        self._dlg_dic = self.pag_dic.ensure()
 
     def _empaquetar(self) -> None:
-        if not self.index:
-            QMessageBox.information(self, "Dawn Tool", "Abre un mod primero.")
-            return
-        from dawn_tool.gui.pack_dialog import PackDialog
-        self._dlg_pack = PackDialog(self)
-        self._dlg_pack.show()
+        self.nav.show_page(self.pag_pack)
+        self._dlg_pack = self.pag_pack.ensure()
 
     def _danados(self) -> None:
-        if not self.index:
-            QMessageBox.information(self, "Dawn Tool", "Abre un mod primero.")
-            return
-        from dawn_tool.gui.damaged_dialog import DamagedDialog
-        self._dlg_dan = DamagedDialog(self)
-        self._dlg_dan.show()
+        self.nav.show_page(self.pag_dan)
+        self._dlg_dan = self.pag_dan.ensure()
 
     def _conflictos(self) -> None:
-        if not self.index:
-            QMessageBox.information(self, "Dawn Tool", "Abre un mod primero.")
-            return
-        from dawn_tool.gui.conflicts_dialog import ConflictsDialog
-        self._dlg_conf = ConflictsDialog(self)
-        self._dlg_conf.show()
+        self.nav.show_page(self.pag_conf)
+        self._dlg_conf = self.pag_conf.ensure()
 
     def _versiones(self) -> None:
-        from dawn_tool.gui.versions_dialog import VersionsDialog
-        self._dlg_ver = VersionsDialog(self)
-        self._dlg_ver.show()
+        self.nav.show_page(self.pag_ver)
+        self._dlg_ver = self.pag_ver.ensure()
 
     def _llenar_resumen(self) -> None:
         idx = self.index
@@ -590,7 +582,7 @@ class MainWindow(QMainWindow):
         self._correr(lambda _p: load_model(idx, path), abrir, f"Cargando {path}…")
 
     def ir_a(self, path: str) -> None:
-        self.tabs.setCurrentIndex(1)
+        self.nav.show_page(self.pag_archivos)
         self.txt_filtro.setText(path)
         idx = self.proxy_rutas.index(0, 0)
         if idx.isValid():

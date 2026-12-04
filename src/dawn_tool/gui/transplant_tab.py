@@ -114,7 +114,7 @@ class TransplantTab(QWidget):
         self.cmb_edificio = QComboBox()
         self.cmb_edificio.setMinimumWidth(300)
         fila.addWidget(self.cmb_edificio, 1)
-        self.btn_preparar = QPushButton("Ver la vista previa y guardar en el parche…")
+        self.btn_preparar = QPushButton("Vista previa y guardar en el parche…")
         self.btn_preparar.setEnabled(False)
         self.btn_preparar.clicked.connect(self._preparar)
         fila.addWidget(self.btn_preparar)
@@ -300,7 +300,7 @@ class TransplantTab(QWidget):
         u = self._unidad()
         if not u or not self.win.asegurar_parche():
             return
-        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        from dawn_tool.gui import changes
         from dawn_tool.patch import PatchMod
         from dawn_tool.texts.catalog import TextCatalog
         from dawn_tool.transplant import copier as C
@@ -330,11 +330,11 @@ class TransplantTab(QWidget):
 
         def listo(plan) -> None:
             self._botones()
-            lineas = [cp.summary()] + [f"Aviso: {w}" for w in cp.warnings]
-            lineas += [f"Requisito quitado: {x}" for x in cp.dropped] + [""] + preview_lines(plan)
-            texto = ("Se copia la unidad en el mod de parches, con una receta. El mod original no se toca y se "
-                     "puede deshacer desde la pestaña «Parche».")
-            if confirmar(self, "Clonar la unidad" if clon else f"Traer la unidad de {self.src_name}", texto, lineas):
+            avisos = list(cp.warnings) + [f"Requisito quitado: {x}" for x in cp.dropped]
+            texto = (f"Se copia la unidad en el mod de parches, con una receta. El mod original no se toca."
+                     f"<br>{cp.summary()}")
+            if changes.confirmar_plan(self, "Clonar la unidad" if clon else f"Traer la unidad de {self.src_name}",
+                                      texto, plan, avisos=avisos):
                 self.win.aplicar(plan)
 
         self.win._correr(trabajo, listo, "Preparando la copia…")

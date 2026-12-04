@@ -228,16 +228,14 @@ class TextsTab(QWidget):
         patch = PatchMod.for_index(self.win.index)
         try:
             te = plan_texts(self.cat, patch, d, pend)
-            from dawn_tool.gui.patch_tab import confirmar, preview_lines
-            lineas = preview_lines(te.plan)
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
         cambios = "<br>".join(f"{o.campo}: «{o.antes or ''}» → «{o.valor}»" for o in te.operations[:20])
-        avisos = "".join(f"<br><span style='color:#ef6c00'>⚠ {w}</span>" for w in te.warnings)
-        if confirmar(self, "Guardar textos en el parche",
-                     f"Se escribe <b>{te.target}</b> en {patch.name} y una receta con {len(te.operations)} "
-                     f"textos.<br>{cambios}{avisos}", lineas):
+        from dawn_tool.gui import changes
+        if changes.confirmar_plan(self, "Guardar textos en el parche",
+                                  f"Se escribe <b>{te.target}</b> en {patch.name} y una receta con "
+                                  f"{len(te.operations)} textos.<br>{cambios}", te.plan, avisos=te.warnings):
             self.pend.pop(id(d), None)
             self.win.aplicar(te.plan)
 

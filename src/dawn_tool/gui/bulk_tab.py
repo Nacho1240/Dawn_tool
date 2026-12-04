@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from dawn_tool.attrib.bulk import CATEGORIES, STAT_BY_KEY, Filter, apply_filter, collect, plan_bulk, races, stats_for
 from dawn_tool.attrib.squads import load_texts
 from dawn_tool.attrib.unit import UnitModel
+from dawn_tool.gui import changes
 from dawn_tool.index.cache import DerivedCache
 from dawn_tool.patch import base_of
 
@@ -113,7 +114,9 @@ class BulkTab(QWidget):
             h.addWidget(w)
         self.btn_prev = QPushButton("Vista previa")
         self.btn_prev.clicked.connect(self._preview)
-        self.btn_apl = QPushButton("Aplicar")
+        self.btn_prev.setToolTip("Calcula los valores nuevos y los muestra abajo, sin escribir nada")
+        self.btn_apl = QPushButton("Guardar en el parche…")
+        self.btn_apl.setToolTip("Muestra los archivos que se escriben y, si aceptas, los guarda en el mod de parches")
         self.btn_apl.setEnabled(False)
         self.btn_apl.clicked.connect(self._aplicar)
         h.addWidget(self.btn_prev)
@@ -237,8 +240,14 @@ class BulkTab(QWidget):
     def _aplicar(self) -> None:
         if not self.bp:
             return
-        if QMessageBox.question(self, "Dawn Tool", f"Se cambian {len(self.bp.rows)} valores en el mod de parches, "
-                                "con respaldo y deshacer. ¿Seguir?") != QMessageBox.StandardButton.Yes:
+        bp = self.bp
+        cambios = "".join(f"<li>{r.path} · {STAT_BY_KEY[r.stat].label}: {r.before} → {r.after}</li>"
+                          for r in bp.rows[:12])
+        mas = f"<li>… y {len(bp.rows) - 12} valores más</li>" if len(bp.rows) > 12 else ""
+        if not changes.confirmar_plan(self, "Guardar la edición masiva",
+                                      f"Se cambian {len(bp.rows)} valores en el mod de parches, con una receta. "
+                                      f"El mod original no se toca.<ul>{cambios}{mas}</ul>", bp.plan,
+                                      avisos=bp.warnings):
             return
         plan, self.bp = self.bp.plan, None
         self.btn_apl.setEnabled(False)

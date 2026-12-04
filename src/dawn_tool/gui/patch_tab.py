@@ -6,10 +6,11 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QMessageBox,
-    QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSplitter, QTableWidget,
+    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from dawn_tool.gui import changes
 from dawn_tool.patch import PatchMod, RecipeBook, base_of, plan_reapply
 
 if TYPE_CHECKING:
@@ -20,30 +21,6 @@ def _ro(v: object) -> QTableWidgetItem:
     it = QTableWidgetItem(str(v))
     it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
     return it
-
-
-def confirmar(parent: QWidget, titulo: str, texto: str, lineas: list[str]) -> bool:
-    """Diálogo de vista previa: texto, lista de cambios y Aplicar / Cancelar."""
-    dlg = QDialog(parent)
-    dlg.setWindowTitle(titulo)
-    dlg.resize(820, 480)
-    v = QVBoxLayout(dlg)
-    lbl = QLabel(texto)
-    lbl.setWordWrap(True)
-    v.addWidget(lbl)
-    lst = QListWidget()
-    lst.addItems(lineas)
-    v.addWidget(lst, 1)
-    bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-    bb.button(QDialogButtonBox.StandardButton.Ok).setText("Aplicar")
-    bb.accepted.connect(dlg.accept)
-    bb.rejected.connect(dlg.reject)
-    v.addWidget(bb)
-    return dlg.exec() == QDialog.DialogCode.Accepted
-
-
-def preview_lines(plan) -> list[str]:
-    return [f"{p.kind.value}: {p.rel}" for p in plan.preview()]
 
 
 class PatchTab(QWidget):
@@ -160,14 +137,13 @@ class PatchTab(QWidget):
             return
         try:
             plan = patch.plan_repair(self.win.index)
-            lineas = [ln for p in plan.preview() for ln in (p.diff or f"{p.kind.value}: {p.rel}").splitlines()]
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
-        if confirmar(self, "Reparar el parche",
-                     f"Se reescribe <b>{patch.name}.module</b> si es de una versión anterior y se agregan los "
-                     "archivos que falten: _default de sonido e íconos grises (con respaldo y deshacer). Las "
-                     "recetas no cambian.", lineas):
+        if changes.confirmar_plan(self, "Reparar el parche",
+                                  f"Se reescribe <b>{patch.name}.module</b> si es de una versión anterior y se "
+                                  "agregan los archivos que falten: _default de sonido e íconos grises. Las "
+                                  "recetas no cambian.", plan):
             self.win.aplicar(plan)
 
     def _reaplicar(self) -> None:
@@ -177,21 +153,20 @@ class PatchTab(QWidget):
         book = self.book
 
         def listo(rp) -> None:
-            lineas = [f"⚠ no se aplica — {r.operation.describe()}: {r.note}" for r in rp.skipped]
+            avisos = [f"no se aplica — {r.operation.describe()}: {r.note}" for r in rp.skipped]
             try:
                 prev = [p for p in rp.plan.preview() if p.kind.value != "sin cambios"]
             except Exception as e:
                 QMessageBox.critical(self, "Dawn Tool", str(e))
                 return
-            lineas += [f"{p.kind.value}: {p.rel}" for p in prev]
             if not prev:
                 QMessageBox.information(self, "Dawn Tool", "El parche ya está al día con las recetas."
                                         + (f" {len(rp.skipped)} operaciones no se pueden aplicar porque el original "
-                                           "cambió:\n\n" + "\n".join(lineas) if rp.skipped else ""))
+                                           "cambió:\n\n" + "\n".join(avisos) if rp.skipped else ""))
                 return
             texto = (f"{len(rp.rows) - len(rp.skipped)} operaciones se aplican y {len(rp.skipped)} no "
                      f"(el valor original cambió). Archivos del parche que cambian: {len(prev)}.")
-            if confirmar(self, "Volver a aplicar las recetas", texto, lineas):
+            if changes.confirmar_plan(self, "Volver a aplicar las recetas", texto, rp.plan, avisos=avisos):
                 self.win.aplicar(rp.plan)
 
         self.win._correr(lambda _p: plan_reapply(idx, patch, book), listo, "Calculando las recetas…")
@@ -207,16 +182,10 @@ class PatchTab(QWidget):
             return
         label = self.win.dic.label if self.win.dic else None
         mp = plan_move(idx, patch, pend, label)
-        try:
-            lineas = preview_lines(mp.plan)
-        except Exception as e:
-            QMessageBox.critical(self, "Dawn Tool", str(e))
-            return
-        lineas = [f"⚠ {w}" for w in mp.warnings] + lineas
         texto = ("Se copian al parche los archivos que cambiaste directo en el mod, se guarda cada cambio como "
                  "receta y después se deshace el cambio en el mod original:\n" +
                  "\n".join(f"• {t.description} ({t.created[:16].replace('T', ' ')})" for t in mp.transactions))
-        if not confirmar(self, "Traer cambios al parche", texto, lineas):
+        if not changes.confirmar_plan(self, "Traer cambios al parche", texto, mp.plan, avisos=mp.warnings):
             return
         try:
             _t, problemas = apply_move(mp)
@@ -229,4 +198,4 @@ class PatchTab(QWidget):
         self.win.recargar()
 
 
-__all__ = ["PatchTab", "base_of", "confirmar", "preview_lines"]
+__all__ = ["PatchTab", "base_of"]

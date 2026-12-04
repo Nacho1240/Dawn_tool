@@ -99,6 +99,10 @@ class MainWindow(QMainWindow):
                                    "El estado del mod de un vistazo y las tareas más comunes.", needs_mod=False)
         self.tab_patch = nav.add("Mod", "Parche", PatchTab(self),
                                  "El mod de parches donde se guardan todos los cambios: recetas, volver a aplicarlas y reparar.")
+        from dawn_tool.gui.history_page import HistoryPage
+        self.pag_hist = nav.add("Mod", "Historial de cambios", HistoryPage(self),
+                                "Todo lo que escribió Dawn Tool, con su respaldo; deshace cualquier cambio.",
+                                needs_mod=False)
         self.pag_archivos = nav.add("Explorar", "Archivos", self._tab_archivos(),
                                     "Todos los archivos del mod, sus versiones y los campos de cada RGD.")
         self.pag_buscar = nav.add("Explorar", "Buscar", self._tab_buscar(),
@@ -152,6 +156,13 @@ class MainWindow(QMainWindow):
         self.btn_abrir = QPushButton("Abrir mod")
         self.btn_abrir.clicked.connect(self._abrir)
         h.addWidget(self.btn_abrir)
+        h.addSpacing(16)
+        self.btn_deshacer = QPushButton("Deshacer el último cambio")
+        self.btn_deshacer.setToolTip("Deshace lo último que Dawn Tool escribió en este mod. Para elegir otro "
+                                     "cambio, ve a «Historial de cambios».")
+        self.btn_deshacer.clicked.connect(self.deshacer_ultimo)
+        self.btn_deshacer.setEnabled(False)
+        h.addWidget(self.btn_deshacer)
         return h
 
     def _cargar_mods(self) -> None:
@@ -235,6 +246,7 @@ class MainWindow(QMainWindow):
         for pag in (self.pag_dic, self.pag_pack, self.pag_dan, self.pag_conf, self.pag_ver):
             pag.reset(self.index.resolved.name)
         self.pag_resumen.refresh()
+        self.pag_hist.cargar()
         self._minis.clear()
         self.watcher.watch(self.index.resolved)
         self._abierto_en = time.monotonic()
@@ -265,10 +277,9 @@ class MainWindow(QMainWindow):
             return True
         base = self.index.resolved.name
         parche = PatchMod(self.index.resolved.game_dir, base)
-        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        from dawn_tool.gui import changes
         try:
             plan = parche.plan_create()
-            lineas = preview_lines(plan)
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return False
@@ -276,7 +287,7 @@ class MainWindow(QMainWindow):
                  f"<b>{parche.name}</b>: requiere a {base} y guarda solo los archivos cambiados, así que el "
                  f"original queda intacto y los cambios sobreviven a una actualización del mod. Para jugar con los "
                  f"cambios, elige ese mod en el juego. Después de crearlo, repite la acción.")
-        if confirmar(self, "Crear el mod de parches", texto, lineas):
+        if changes.confirmar_plan(self, "Crear el mod de parches", texto, plan, boton="Crear el mod de parches"):
             self.aplicar(plan)
         return False
 
@@ -287,11 +298,32 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
-        self.statusBar().showMessage(f"Listo: {t.description}. Respaldo en {t.backup_dir}.")
+        self.statusBar().showMessage(f"Guardado: {t.description}. Se puede deshacer con «Deshacer el último "
+                                     "cambio» o desde «Historial de cambios».")
         self.recargar(seleccionar=getattr(self.tab_dano, "unit", None))
+
+    def deshacer_ultimo(self) -> None:
+        """Deshace el cambio aplicado más nuevo del mod abierto (y los que dependan de él, que no hay)."""
+        from dawn_tool.gui import changes
+        from dawn_tool.safety.transaction import ESTADO_APLICADA, list_transactions
+        todas = list_transactions()
+        suyas = [t for t in changes.del_mod(self.index, todas) if t.status == ESTADO_APLICADA]
+        if not suyas:
+            QMessageBox.information(self, "Dawn Tool", "Dawn Tool no hizo cambios en este mod que se puedan deshacer.")
+            return
+        if changes.deshacer(self, changes.cadena(suyas[0], todas)):
+            self.despues_de_deshacer()
+
+    def despues_de_deshacer(self) -> None:
+        self.statusBar().showMessage("Cambio deshecho; se vuelve a abrir el mod…")
+        if self.index is not None:
+            self.recargar(seleccionar=getattr(self.tab_dano, "unit", None))  # al abrirse, refresca el historial
+        else:
+            self.pag_hist.cargar()
 
     def _habilitar(self, on: bool) -> None:
         self.nav.set_mod_open(on)
+        self.btn_deshacer.setEnabled(on)
 
     def _correr(self, fn, ok, mensaje: str) -> None:
         self.statusBar().showMessage(mensaje)

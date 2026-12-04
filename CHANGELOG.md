@@ -1,5 +1,11 @@
 # Cambios
 
+## Sin publicar
+
+### Etapa 10: interfaz
+- **Panel lateral** con las herramientas agrupadas por tarea (Mod, Explorar, Balance, Unidades, Textos, Probar y Publicar) y página **Inicio** con los pasos para empezar y el estado del mod.
+- **Un mismo flujo para escribir:** todas las herramientas usan la misma vista previa, con los archivos que se crean, cambian o borran y sus diferencias, y los botones tienen los mismos nombres. Para deshacer está «Deshacer el último cambio» en la barra y la página **Historial de cambios**, que deshace cualquier cambio (y los posteriores que tocaron los mismos archivos).
+
 ## 1.0.0 — 2026-12-01
 
 ### Etapas 7 a 9

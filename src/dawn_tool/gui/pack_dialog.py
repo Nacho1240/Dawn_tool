@@ -114,7 +114,7 @@ class PackDialog(QDialog):
         import tempfile
 
         from dawn_tool import config
-        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        from dawn_tool.gui import changes
         idx, pp = self.win.index, self.pp
         game = idx.resolved.game_dir
         work_root = config.data_dir() / "tmp"
@@ -122,21 +122,16 @@ class PackDialog(QDialog):
         try:
             with tempfile.TemporaryDirectory(dir=work_root) as work:
                 plan, nombre = pk.plan_test_install(idx, pp, work)
-                lineas = preview_lines(plan)
+                if not changes.confirmar_plan(self, "Probar el paquete en el juego", _texto_prueba(nombre, pp),
+                                              plan, boton="Instalar y abrir el juego", nota=None):
+                    return
+                tx = plan.apply()
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
-        texto = (f"Se instala el módulo de prueba <b>{nombre}</b> (en el menú del juego empieza con «SGA»), con respaldo. Requiere a "
-                 f"los mismos mods que {pp.module}, pero sus datos están <b>solo en el SGA</b>: si en el juego ves "
-                 f"los cambios, es que el juego lee los SGA de Dawn Tool. Al cerrar el juego se desinstala solo. "
-                 f"{pp.module} y el mod original no se tocan.")
-        if not confirmar(self, "Probar el paquete en el juego", texto, lineas):
-            return
-        try:
-            tx = plan.apply()
-        except Exception as e:
-            QMessageBox.critical(self, "Dawn Tool", str(e))
-            return
+        self._probar_instalado(tx, nombre, game)
+
+    def _probar_instalado(self, tx, nombre: str, game) -> None:
         self.btn_probar.setEnabled(False)
 
         def trabajo(progress):
@@ -153,8 +148,8 @@ class PackDialog(QDialog):
                 tx.undo(force=True)
                 quitado = f"El módulo de prueba {nombre} se desinstaló."
             except Exception as e:
-                quitado = (f"No se pudo desinstalar {nombre}: {e}. Deshazlo desde «Errores» → «Historial» "
-                           f"(transacción {tx.id}).")
+                quitado = (f"No se pudo desinstalar {nombre}: {e}. Deshazlo desde «Historial de cambios», "
+                           f"marcando «De todos los mods» (cambio {tx.id}).")
             if error is not None:
                 QMessageBox.warning(self, "Dawn Tool", f"No se pudo abrir el juego: {error}\n\n{quitado}")
                 return
@@ -162,6 +157,13 @@ class PackDialog(QDialog):
             self.win.tab_err.cargar()
 
         self.win._correr(trabajo, fin, f"Juego abierto con {nombre}; se espera a que lo cierres…")
+
+
+def _texto_prueba(nombre: str, pp) -> str:
+    return (f"Se instala el módulo de prueba <b>{nombre}</b> (en el menú del juego empieza con «SGA»), con "
+            f"respaldo. Requiere a los mismos mods que {pp.module}, pero sus datos están <b>solo en el SGA</b>: si "
+            f"en el juego ves los cambios, es que el juego lee los SGA de Dawn Tool. Al cerrar el juego se "
+            f"desinstala solo. {pp.module} y el mod original no se tocan.")
 
 
 def resultado_prueba(ruta, nombre: str) -> str:

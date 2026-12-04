@@ -227,15 +227,15 @@ class TranslateTab(QWidget):
         edits = self.edits if todos else {k: v for k, v in self.edits.items() if p and k[0] == p.name}
         try:
             s = tr_.plan_save(self.tr, PatchMod.for_index(self.win.index), edits, files=files)
-            from dawn_tool.gui.patch_tab import confirmar, preview_lines
-            lineas = preview_lines(s.plan)
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
-        if confirmar(self, "Guardar la traducción en el parche",
-                     f"Se escriben {len(s.files)} archivos en <b>Locale\\{self.tr.target_folder}</b> del mod de "
-                     f"parches ({s.changed} textos cambiados) y la memoria de traducción, que permite saber qué "
-                     "revisar cuando el mod se actualice. El mod original no se toca.", lineas):
+        from dawn_tool.gui import changes
+        if changes.confirmar_plan(
+                self, "Guardar la traducción en el parche",
+                f"Se escriben {len(s.files)} archivos en <b>Locale\\{self.tr.target_folder}</b> del mod de "
+                f"parches ({s.changed} textos cambiados) y la memoria de traducción, que permite saber qué "
+                "revisar cuando el mod se actualice. El mod original no se toca.", s.plan):
             for k in list(edits):
                 self.edits.pop(k, None)
             self.win.aplicar(s.plan)

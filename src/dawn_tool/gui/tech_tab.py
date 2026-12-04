@@ -94,11 +94,11 @@ class TechTab(QWidget):
         self.lbl_cambios = QLabel("Sin cambios pendientes.")
         self.lbl_cambios.setWordWrap(True)
         fila.addWidget(self.lbl_cambios, 1)
-        self.btn_guardar = QPushButton("Guardar los cambios en el parche…")
+        self.btn_guardar = QPushButton("Vista previa y guardar en el parche…")
         self.btn_guardar.setEnabled(False)
         self.btn_guardar.clicked.connect(self._guardar)
         fila.addWidget(self.btn_guardar)
-        self.btn_descartar = QPushButton("Descartar")
+        self.btn_descartar = QPushButton("Descartar cambios")
         self.btn_descartar.setEnabled(False)
         self.btn_descartar.clicked.connect(self._descartar)
         fila.addWidget(self.btn_descartar)
@@ -417,16 +417,16 @@ class TechTab(QWidget):
     def _guardar(self) -> None:
         if not self.sesion or not self.sesion.changes or not self.win.asegurar_parche():
             return
-        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        from dawn_tool.gui import changes
         from dawn_tool.patch import PatchMod
         try:
             plan = self.sesion.plan(PatchMod.for_index(self.win.index))
-            lineas = [c.description for c in self.sesion.changes] + [""] + preview_lines(plan)
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
-        if confirmar(self, "Guardar los cambios del árbol",
-                     f"Se escriben {len(self.sesion.changes)} cambios en el mod de parches, con una receta. El mod "
-                     "original no se toca.", lineas):
+        lista = "".join(f"<li>{c.description}</li>" for c in self.sesion.changes)
+        if changes.confirmar_plan(self, "Guardar los cambios del árbol",
+                                  f"Se guardan {len(self.sesion.changes)} cambios en el mod de parches, con una "
+                                  f"receta. El mod original no se toca.<ul>{lista}</ul>", plan):
             self._recalcular = True
             self.win.aplicar(plan)

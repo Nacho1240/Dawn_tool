@@ -118,16 +118,15 @@ class DamagedDialog(QDialog):
         if not sel:
             QMessageBox.information(self, "Dawn Tool", "Marca los archivos que quieres eliminar.")
             return
-        from dawn_tool.gui.patch_tab import confirmar, preview_lines
+        from dawn_tool.gui import changes
         try:
             plan = dm.plan_delete(self.win.index, sel)
-            lineas = preview_lines(plan)
         except Exception as e:
             QMessageBox.critical(self, "Dawn Tool", str(e))
             return
         texto = (f"Se eliminan {len(sel)} archivos de la carpeta del mod. Es lo único de Dawn Tool que escribe fuera "
-                 "del mod de parches: se guarda un respaldo y se puede deshacer desde este diálogo.")
-        if confirmar(self, "Eliminar archivos dañados", texto, lineas):
+                 "del mod de parches.")
+        if changes.confirmar_plan(self, "Eliminar archivos dañados", texto, plan, boton="Eliminar"):
             self.win.aplicar(plan)
             self.items = [d for d in self.items if d not in sel]
             self.tree.clear()
@@ -152,13 +151,9 @@ class DamagedDialog(QDialog):
         t = self._ultima()
         if t is None:
             return
-        r = QMessageBox.question(self, "Dawn Tool", f"¿Deshacer «{t.description}»? Los archivos vuelven a su lugar.")
-        if r != QMessageBox.StandardButton.Yes:
+        from dawn_tool.gui import changes
+        from dawn_tool.safety.transaction import list_transactions
+        if not changes.deshacer(self, changes.cadena(t, list_transactions())):
             return
-        try:
-            t.undo()
-        except Exception as e:
-            QMessageBox.critical(self, "Dawn Tool", str(e))
-            return
-        self.win.recargar()
+        self.win.despues_de_deshacer()
         self._botones()

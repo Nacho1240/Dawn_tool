@@ -15,9 +15,9 @@ from dawn_tool.attrib.compare import MISSING, compare_versions
 from dawn_tool.attrib.damage import DamagePlan, original_damage, plan_damage, unit_weapons, weapon_damage
 from dawn_tool.attrib.squads import Squad, load_texts
 from dawn_tool.attrib.unit import UnitModel
+from dawn_tool.gui import changes
 from dawn_tool.index.cache import DerivedCache
-from dawn_tool.patch import PatchMissing, PatchMod, base_of
-from dawn_tool.safety.transaction import TransactionError, list_transactions
+from dawn_tool.patch import PatchMod, base_of
 from dawn_tool.vfs import paths as vpaths
 
 if TYPE_CHECKING:
@@ -116,12 +116,12 @@ class DamageTab(QWidget):
         h2 = QHBoxLayout()
         self.btn_prev = QPushButton("Vista previa")
         self.btn_prev.clicked.connect(self._preview)
-        self.btn_apl = QPushButton("Aplicar")
+        self.btn_prev.setToolTip("Calcula los valores nuevos y los muestra abajo, sin escribir nada")
+        self.btn_apl = QPushButton("Guardar en el parche…")
+        self.btn_apl.setToolTip("Muestra los archivos que se escriben y, si aceptas, los guarda en el mod de parches")
         self.btn_apl.setEnabled(False)
         self.btn_apl.clicked.connect(self._aplicar)
-        self.btn_undo = QPushButton("Deshacer el último cambio")
-        self.btn_undo.clicked.connect(self._deshacer)
-        for b in (self.btn_prev, self.btn_apl, self.btn_undo):
+        for b in (self.btn_prev, self.btn_apl):
             h2.addWidget(b)
         h2.addStretch(1)
         dv.addLayout(h2)
@@ -286,46 +286,16 @@ class DamageTab(QWidget):
     def _aplicar(self) -> None:
         if not self.dp:
             return
-        n = len(self.dp.plan.preview())
-        if QMessageBox.question(self, "Dawn Tool", f"Se van a escribir {n} archivos en {self.dp.target}. "
-                                "Se guarda un respaldo y se puede deshacer. ¿Seguir?") != QMessageBox.StandardButton.Yes:
+        dp = self.dp
+        cambios = "".join(f"<li>{r.weapon} · {r.field}: {r.before:.4g} → {r.after:.4g}</li>" for r in dp.rows[:12])
+        mas = f"<li>… y {len(dp.rows) - 12} valores más</li>" if len(dp.rows) > 12 else ""
+        texto = (f"Se cambian {len(dp.rows)} valores en el mod de parches <b>{dp.target}</b>, con una receta. "
+                 f"El mod original y el juego base no se tocan.<ul>{cambios}{mas}</ul>")
+        if not changes.confirmar_plan(self, "Guardar el cambio de daño", texto, dp.plan, avisos=dp.warnings):
             return
-        try:
-            t = self.dp.plan.apply()
-        except Exception as e:
-            QMessageBox.critical(self, "Dawn Tool", str(e))
-            return
-        QMessageBox.information(self, "Dawn Tool", f"Listo. Respaldo en {t.backup_dir}.")
         self.dp = None
         self.btn_apl.setEnabled(False)
-        self.win.recargar(seleccionar=self.unit)
-
-    def _deshacer(self) -> None:
-        if not self.win.index:
-            return
-        try:
-            destino = PatchMod.require(self.win.index).folder
-        except PatchMissing:
-            QMessageBox.information(self, "Dawn Tool", "Este mod no tiene mod de parches, así que Dawn Tool no hizo "
-                                    "cambios que deshacer aquí. Los cambios anteriores hechos directo en el mod se "
-                                    "pueden traer al parche desde la pestaña «Parche».")
-            return
-        cands = [t for t in list_transactions() if t.status == "aplicada" and t.root == destino]
-        if not cands:
-            QMessageBox.information(self, "Dawn Tool", "No hay cambios para deshacer en este mod.")
-            return
-        t = cands[0]
-        if QMessageBox.question(self, "Dawn Tool", f"¿Deshacer «{t.description}» ({t.created})?") \
-                != QMessageBox.StandardButton.Yes:
-            return
-        try:
-            t.undo()
-        except TransactionError as e:
-            if QMessageBox.question(self, "Dawn Tool", f"{e}\n\n¿Deshacer igual y sobrescribir esos archivos?") \
-                    != QMessageBox.StandardButton.Yes:
-                return
-            t.undo(force=True)
-        self.win.recargar(seleccionar=self.unit)
+        self.win.aplicar(dp.plan)
 
 
 def _vs_original(actual: dict[str, float], original: dict[str, float] | None) -> str:

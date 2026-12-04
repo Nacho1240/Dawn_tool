@@ -102,6 +102,8 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    from dawn_tool.gui import changes
+    monkeypatch.setattr(changes, "confirmar_plan", lambda *_a, **_k: True)
 
     from dawn_tool.gui.main_window import MainWindow
     win = MainWindow()
@@ -136,7 +138,7 @@ def test_dano_vista_previa_aplicar_y_deshacer(app, tmp_path, monkeypatch):
     i2.close()
     fila = next(r for r in range(tab.tbl.rowCount()) if "espada" in tab.tbl.item(r, 3).text())
     assert tab.tbl.item(fila, 7).text() == "+50 %"            # respecto al original
-    tab._deshacer()
+    win.deshacer_ultimo()
     _esperar(app, lambda: win.index is not None)
     _fin_tareas(app)
     i3 = Index.build(resolve(g, "DawnTool_MiMod"))
@@ -233,14 +235,15 @@ def test_errores_historial_y_deshacer(app, tmp_path, monkeypatch):
 
 def test_parche_crear_y_recetas(app, tmp_path, monkeypatch):
     import test_attrib
-    from dawn_tool.gui import patch_tab
+    from dawn_tool.gui import changes
     from dawn_tool.patch import RecipeBook
 
     g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_attrib.MOD})
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
     vistos = []
-    monkeypatch.setattr(patch_tab, "confirmar", lambda _p, _t, texto, lineas: vistos.append(lineas) or True)
+    monkeypatch.setattr(changes, "confirmar_plan", lambda _p, _t, texto, plan, **_k: vistos.append(
+        [f"{c.kind.value}: {c.rel}" for c in plan.preview()]) or True)
 
     from dawn_tool.gui.main_window import MainWindow
     win = MainWindow()
@@ -272,13 +275,13 @@ def test_parche_crear_y_recetas(app, tmp_path, monkeypatch):
 def test_textos_editar_y_guardar_en_el_parche(app, tmp_path, monkeypatch):
     import test_texts
     from dawn_tool.formats.ucs import UcsFile
-    from dawn_tool.gui import patch_tab
+    from dawn_tool.gui import changes
 
     mod = (test_texts.MOD[0], {k: v for k, v in test_texts.MOD[1].items() if "Extra" not in k})
     g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": mod})
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
-    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    monkeypatch.setattr(changes, "confirmar_plan", lambda *_a, **_k: True)
 
     from dawn_tool.gui.main_window import MainWindow
     win = MainWindow()
@@ -315,14 +318,14 @@ def test_textos_editar_y_guardar_en_el_parche(app, tmp_path, monkeypatch):
 def test_traduccion(app, tmp_path, monkeypatch):
     import test_translate
     from dawn_tool.formats.ucs import UcsFile
-    from dawn_tool.gui import patch_tab
+    from dawn_tool.gui import changes
     from dawn_tool.patch import PatchMod
 
     g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_translate.MOD})
     PatchMod(g, "MiMod").plan_create().apply()
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "DawnTool_MiMod")
-    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    monkeypatch.setattr(changes, "confirmar_plan", lambda *_a, **_k: True)
 
     from dawn_tool.gui.main_window import MainWindow
     win = MainWindow()
@@ -352,13 +355,14 @@ def test_edicion_masiva(app, tmp_path, monkeypatch):
     from dawn_tool.index.indexer import Index
     from dawn_tool.index.resolver import resolve
     from dawn_tool.patch import PatchMod
-    from PySide6.QtWidgets import QMessageBox
 
     g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_bulk.MOD})
     PatchMod(g, "MiMod").plan_create().apply()
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    from dawn_tool.gui import changes
+    vistos = []
+    monkeypatch.setattr(changes, "confirmar_plan", lambda _p, titulo, texto, plan, **_k: vistos.append(texto) or True)
 
     from dawn_tool.gui.main_window import MainWindow
     win = MainWindow()
@@ -375,6 +379,7 @@ def test_edicion_masiva(app, tmp_path, monkeypatch):
     tab._preview()
     assert len(tab.bp.rows) == 4 and tab.btn_apl.isEnabled()
     tab._aplicar()
+    assert "Se cambian 4 valores" in vistos[0]
     _esperar(app, lambda: win.index is not None)
     _fin_tareas(app)
     i2 = Index.build(resolve(g, "DawnTool_MiMod"))
@@ -490,12 +495,12 @@ def test_dialogo_empaquetar(app, tmp_path, monkeypatch):
 
 def test_probar_paquete_en_el_juego(app, tmp_path, monkeypatch):
     import test_pack
-    from dawn_tool.gui import patch_tab
+    from dawn_tool.gui import changes
     from dawn_tool.logs import launcher
     g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_pack.MOD})
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
-    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    monkeypatch.setattr(changes, "confirmar_plan", lambda *_a, **_k: True)
     mensajes = []
     monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda _p, _t, texto, *a: mensajes.append(texto))
     instalado = []
@@ -555,13 +560,13 @@ def test_arbol_tecnologico(app, tmp_path, monkeypatch):
 
 def test_editar_arbol_tecnologico(app, tmp_path, monkeypatch):
     import test_tech
-    from dawn_tool.gui import patch_tab
+    from dawn_tool.gui import changes
     from dawn_tool.patch import PatchMod
     g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_tech.MOD})
     PatchMod(g, "MiMod").plan_create().apply()
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
-    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    monkeypatch.setattr(changes, "confirmar_plan", lambda *_a, **_k: True)
     respuestas = []
 
     def elegir(_p, _t, _l, opciones, *_a):
@@ -616,11 +621,11 @@ def _elegir(lista, texto):
 
 def test_trasplantar_y_clonar(app, tmp_path, monkeypatch):
     import test_transplant as tt
-    from dawn_tool.gui import patch_tab
+    from dawn_tool.gui import changes
     g = tt._con_parche(tmp_path, "Destino")
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "Destino")
-    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    monkeypatch.setattr(changes, "confirmar_plan", lambda *_a, **_k: True)
     from dawn_tool.gui.main_window import MainWindow
     win = MainWindow()
     win._abrir()
@@ -659,11 +664,11 @@ def test_trasplantar_y_clonar(app, tmp_path, monkeypatch):
 
 def test_archivos_danados(app, tmp_path, monkeypatch):
     import test_damaged as td
-    from dawn_tool.gui import patch_tab
+    from dawn_tool.gui import changes
     g = td._juego(tmp_path)
     monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
     monkeypatch.setenv(config.ENV_MOD, "MiMod")
-    monkeypatch.setattr(patch_tab, "confirmar", lambda *_a: True)
+    monkeypatch.setattr(changes, "confirmar_plan", lambda *_a, **_k: True)
     monkeypatch.setattr(QtWidgets.QMessageBox, "question",
                         lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Yes)
     from dawn_tool.gui.main_window import MainWindow
@@ -712,3 +717,83 @@ def test_herencia_lua(app, tmp_path, monkeypatch):
     assert filas["projectile_ext/speed"] == ("50", "hijo.lua")
     assert filas["projectile_ext/explode_on_miss"][1] == "padre.lua"
     win.close()
+
+
+def test_historial_y_deshacer_en_cadena(app, tmp_path, monkeypatch):
+    """Etapa 10, parte 3: el historial lista los cambios del mod y deshacer uno viejo deshace los
+    posteriores que tocaron sus mismos archivos, del más nuevo al más viejo."""
+    import test_attrib
+    from dawn_tool.gui import changes
+    from dawn_tool.patch import PatchMod
+    from dawn_tool.safety.transaction import ChangePlan, list_transactions, load_transaction
+
+    g = synth.make_game(tmp_path / "juego", extra_modules={"MiMod": test_attrib.MOD})
+    patch = PatchMod(g, "MiMod")
+    crear = patch.plan_create().apply()
+    data = patch.data
+
+    def cambio(desc, rel, contenido):
+        plan = ChangePlan(patch.folder, desc)
+        plan.write(f"Data/{rel}", contenido)
+        return plan.apply()
+
+    a = cambio("A", "x.txt", b"1")
+    b = cambio("B", "otro.txt", b"1")
+    c = cambio("C", "x.txt", b"2")
+    otro_mod = synth.make_game(tmp_path / "otro")
+    plan = ChangePlan(otro_mod, "de otro juego")
+    plan.write("suelto.txt", b"z")
+    ajeno = plan.apply()
+
+    todas = list_transactions()
+    assert [t.id for t in changes.cadena(a, todas)] == [c.id, a.id]
+    assert [t.id for t in changes.cadena(b, todas)] == [b.id]
+
+    monkeypatch.setenv(config.ENV_GAME_DIR, str(g))
+    monkeypatch.setenv(config.ENV_MOD, "MiMod")
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
+    from dawn_tool.gui.main_window import MainWindow
+    win = MainWindow()
+    win._abrir()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    pag = win.pag_hist
+    pag.cargar()
+    ids = [t.id for t in pag.txs]
+    assert ids == [c.id, b.id, a.id, crear.id] and ajeno.id not in ids
+    pag.chk_todos.setChecked(True)
+    assert ajeno.id in [t.id for t in pag.txs]
+    pag.chk_todos.setChecked(False)
+    pag.tbl.setCurrentCell(ids.index(a.id), 0)
+    assert "deshace" in pag.txt.toPlainText() and "C" in pag.txt.toPlainText()
+    pag._deshacer()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    assert not (data / "x.txt").exists() and (data / "otro.txt").read_bytes() == b"1"
+    assert load_transaction(c.id).status == load_transaction(a.id).status == "deshecha"
+    assert load_transaction(b.id).status == "aplicada"
+    assert [t.id for t in pag.txs] == [b.id, crear.id], [(t.description, t.status) for t in pag.txs]
+
+    # el botón de la barra deshace el último del mod (B), no el del otro juego
+    win.deshacer_ultimo()
+    _esperar(app, lambda: win.index is not None)
+    _fin_tareas(app)
+    assert load_transaction(b.id).status == "deshecha" and load_transaction(ajeno.id).status == "aplicada"
+    win.close()
+
+
+def test_dialogo_vista_previa(app, tmp_path):
+    from dawn_tool.gui import changes
+    from dawn_tool.safety.transaction import ChangePlan
+
+    (tmp_path / "a.txt").write_text("uno\n", encoding="utf-8")
+    plan = ChangePlan(tmp_path, "prueba")
+    plan.write("a.txt", "dos\n".encode())
+    plan.write("b.rgd", b"\x00\x01")
+    dlg = changes.PreviewDialog(None, "T", "texto", [c for c in plan.preview()], avisos=["ojo"],
+                                boton="Guardar en el parche")
+    assert dlg.lista.topLevelItemCount() == 2
+    assert dlg.lista.topLevelItem(0).text(0) == "Cambia" and "+dos" in dlg.diff.toPlainText()
+    dlg.lista.setCurrentItem(dlg.lista.topLevelItem(1))
+    assert dlg.lista.topLevelItem(1).text(0) == "Nuevo" and "binario" in dlg.diff.toPlainText()
+    dlg.close()

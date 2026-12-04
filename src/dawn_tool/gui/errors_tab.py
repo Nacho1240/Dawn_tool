@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from dawn_tool.logs import Diagnosis, Finding, WarningsLog, diagnose, history, launcher, store
-from dawn_tool.safety.transaction import ESTADO_APLICADA, Transaction, TransactionError
+from dawn_tool.safety.transaction import ESTADO_APLICADA, Transaction
 
 if TYPE_CHECKING:
     from dawn_tool.gui.main_window import MainWindow
@@ -333,26 +333,13 @@ class ErrorsTab(QWidget):
         tx = it.data(0, _RUTA) if it else None
         if not isinstance(tx, Transaction) or tx.status != ESTADO_APLICADA:
             return
-        lista = "\n".join(f"  {f.rel}" for f in tx.files[:20]) + ("\n  …" if len(tx.files) > 20 else "")
-        if QMessageBox.question(self, "Dawn Tool", f"¿Deshacer «{tx.description}» ({tx.created})?\n\n"
-                                f"Se restauran estos archivos desde el respaldo:\n{lista}") \
-                != QMessageBox.StandardButton.Yes:
+        from dawn_tool.gui import changes
+        from dawn_tool.safety.transaction import list_transactions
+        if not changes.deshacer(self, changes.cadena(tx, list_transactions())):
             return
-        try:
-            tx.undo()
-        except TransactionError as err:
-            if QMessageBox.question(self, "Dawn Tool", f"{err}\n\n¿Deshacer igual y sobrescribir esos archivos?") \
-                    != QMessageBox.StandardButton.Yes:
-                return
-            try:
-                tx.undo(force=True)
-            except TransactionError as err2:
-                QMessageBox.warning(self, "Dawn Tool", str(err2))
-                return
         self._mostrar_hist()
+        self.win.despues_de_deshacer()
         self.win.statusBar().showMessage(f"Deshecho: {tx.description}. Lanza el juego otra vez para comprobarlo.")
-        if self.win.index is not None:
-            self.win.recargar()
 
     def _doble_clic(self, it: QTreeWidgetItem, _col: int) -> None:
         ruta = it.data(0, _RUTA)
